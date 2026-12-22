@@ -3,9 +3,10 @@
 #   FunkShot (the game)  - funkshot_<version>_amd64.deb and FunkShot-Setup.exe
 #   SORTED   (the engine, with the SORTED Viewer program and the developer files) - sorted_<version>_amd64.deb and SORTED-Setup.exe
 #
-#   push / pull request to main : build + test + package both platforms, keep the packages 7 days as artifacts
-#   tag vX.Y.Z                  : the same, then ONE GitHub Release with those four packages and
-#                                 SHA256SUMS.txt - published only if both builds succeeded
+#   push / pull request to main : build + test + package both platforms, keep the packages 7 days as artifacts;
+#                                 on push to main, if CMakeLists.txt version has a dated CHANGELOG.md entry and
+#                                 no vX.Y.Z GitHub Release exists yet, publish that GitHub Release automatically
+#   tag vX.Y.Z                  : the same, then publish GitHub Release vX.Y.Z - only if both builds succeeded
 #
 # Tags are created by ./release.sh on a developer machine, never by this workflow. See docs/CI_CD.md.
 name: CI
@@ -228,7 +229,7 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    if: github.ref_type == 'tag'
+    if: "github.ref_type == 'tag' || (github.event_name == 'push' && github.ref == 'refs/heads/main')"
     needs: [linux, windows]    # runs only when both builds succeeded
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -236,36 +237,73 @@ jobs:
       contents: write          # the only job that can write to the repository
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Validate the tag
+      - name: Check whether a release should be published
+        id: check
         run: |
           set -eu
-          git merge-base --is-ancestor "$(git rev-parse "$TAG^{commit}")" origin/main \
-            || { echo "::error::$TAG is not on main"; exit 1; }
-          python3 tools/changelog.py check --tag "$TAG"    # tag format, CMakeLists.txt version, dated changelog entry
-          if gh release view "$TAG" >/dev/null 2>&1; then echo "::error::a release for $TAG already exists"; exit 1; fi
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            TAG="${{ github.ref_name }}"
+            VERSION="${TAG#v}"
+            git merge-base --is-ancestor "$(git rev-parse "$TAG^{commit}")" origin/main \
+              || { echo "::error::$TAG is not on main"; exit 1; }
+            python3 tools/changelog.py check --tag "$TAG"    # tag format, CMakeLists.txt version, dated changelog entry
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              echo "::error::a release for $TAG already exists"
+              exit 1
+            fi
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+            echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          else
+            VERSION="$(sed -n 's/^project(SORTED VERSION \([0-9][0-9.]*\).*/\1/p' CMakeLists.txt | head -n1)"
+            [ -n "$VERSION" ] || { echo "::error::missing version in CMakeLists.txt"; exit 1; }
+            TAG="v$VERSION"
+            if tr -d '\r' < CHANGELOG.md | grep -qE "^## \[${VERSION//./\\.}\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$"; then
+              python3 tools/changelog.py check --tag "$TAG"
+              if gh release view "$TAG" >/dev/null 2>&1; then
+                echo "Release $TAG already exists on GitHub; skipping."
+                echo "publish=false" >> "$GITHUB_OUTPUT"
+              else
+                echo "New dated release $TAG detected; publishing."
+                echo "publish=true" >> "$GITHUB_OUTPUT"
+                echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+                echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+              fi
+            else
+              echo "Version $VERSION has no dated entry in CHANGELOG.md yet; skipping release."
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+            fi
+          fi
 
       - uses: actions/download-artifact@v4
+        if: steps.check.outputs.publish == 'true'
         with:
           path: dist
           merge-multiple: true
 
       - name: Create the release
+        if: steps.check.outputs.publish == 'true'
+        env:
+          TAG: ${{ steps.check.outputs.tag }}
+          VERSION: ${{ steps.check.outputs.version }}
         run: |
           set -eu
-          version="${TAG#v}"
           cd dist
           ls -l
-          files="FunkShot-Setup.exe funkshot_${version}_amd64.deb SORTED-Setup.exe sorted_${version}_amd64.deb"
+          files="FunkShot-Setup.exe funkshot_${VERSION}_amd64.deb SORTED-Setup.exe sorted_${VERSION}_amd64.deb"
           for f in $files; do test -f "$f"; done
           test "$(ls | wc -l)" = 4    # exactly these four, nothing else
           sha256sum $files > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
           cd ..
-          python3 tools/changelog.py notes "$version" > notes.md
-          gh release create "$TAG" dist/* --verify-tag --title "Game Engine $TAG" --notes-file notes.md
+          python3 tools/changelog.py notes "$VERSION" > notes.md
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            gh release create "$TAG" dist/* --verify-tag --title "Game Engine $TAG" --notes-file notes.md
+          else
+            gh release create "$TAG" dist/* --target "${{ github.sha }}" --title "Game Engine $TAG" --notes-file notes.md
+          fi

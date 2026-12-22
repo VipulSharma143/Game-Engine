@@ -81,9 +81,9 @@ Do not claim a feature exists because a file or directory exists: empty director
 
 ## CI, versioning, changelog and releases
 
-- One workflow, `.github/workflows/ci.yml` (Linux and Windows in parallel, then a tag-only release job). Do not add
+- One workflow, `.github/workflows/ci.yml` (Linux and Windows in parallel, then a release job on `v*` tags or on `main` pushes when `CMakeLists.txt` + dated `CHANGELOG.md` introduce an unpublished `vX.Y.Z` version). Do not add
   workflows or jobs without a measured need. Every build step must be a `./build.sh` call so CI equals a local run.
-  Permissions stay `contents: read`; only the release job has `contents: write`. CI never creates or pushes tags.
+  Permissions stay `contents: read`; only the release job has `contents: write`. CI never runs `git tag` or `git push`.
 - The one authoritative version is `project(SORTED VERSION x.y.z ...)` in `CMakeLists.txt`. Never write a version
   anywhere else by hand (installer, package names and release titles derive from it). Tags are `vMAJOR.MINOR.PATCH`.
 - `CHANGELOG.md` holds the two newest releases (plus at most one `## [X.Y.Z] - Unreleased` entry at the top);

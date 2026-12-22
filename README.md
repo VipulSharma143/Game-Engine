@@ -191,8 +191,9 @@ writes the demo's sound track (16-bit stereo, 44.1 kHz), so you can hear what th
 ## Releases and CI
 
 One workflow, `.github/workflows/ci.yml`, builds and tests Linux and Windows in parallel on every push and pull request to
-`main`. Pushing a tag `vX.Y.Z` publishes a GitHub Release containing only `FunkShot-Setup.exe`,
-`funkshot_X.Y.Z_amd64.deb`, `SORTED-Setup.exe`, `sorted_X.Y.Z_amd64.deb` and `SHA256SUMS.txt`, and only if both builds passed.
+`main`. Pushing a tag `vX.Y.Z` — or pushing to `main` with a bumped `CMakeLists.txt` version and matching dated
+`CHANGELOG.md` entry — publishes a GitHub Release containing `FunkShot-Setup.exe`, `funkshot_X.Y.Z_amd64.deb`,
+`SORTED-Setup.exe`, `sorted_X.Y.Z_amd64.deb` and `SHA256SUMS.txt`, only if both builds passed.
 
 To make a release, commit your work to `main`, add a `## [X.Y.Z] - Unreleased` section to `CHANGELOG.md`, then run:
 
