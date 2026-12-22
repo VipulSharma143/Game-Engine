@@ -19,6 +19,8 @@ constexpr EditObject kPalette[] = {
     {ObjectKind::Shotgun, 0}, {ObjectKind::Chaingun, 0}, {ObjectKind::Launcher, 0},
     {ObjectKind::Wall, 12}, {ObjectKind::Wall, 13}, {ObjectKind::Wall, 14}, {ObjectKind::Wall, 15},
     {ObjectKind::Wall, 16}, {ObjectKind::Wall, 17},
+    {ObjectKind::SecretWall, 0}, {ObjectKind::Light, 0}, {ObjectKind::Armor, 0}, {ObjectKind::Powerup, 0},
+    {ObjectKind::Boss, 0},
 };
 constexpr int kPaletteSize = static_cast<int>(sizeof kPalette / sizeof kPalette[0]);
 
@@ -28,7 +30,7 @@ bool row_major_less(Vec2 a, Vec2 b) noexcept { return a.y != b.y ? a.y < b.y : a
 
 bool is_pickup_kind(ObjectKind k) noexcept {
     return k == ObjectKind::Health || k == ObjectKind::Ammo || k == ObjectKind::Key || k == ObjectKind::Shotgun ||
-           k == ObjectKind::Chaingun || k == ObjectKind::Launcher;
+           k == ObjectKind::Chaingun || k == ObjectKind::Launcher || k == ObjectKind::Armor || k == ObjectKind::Powerup;
 }
 PickupKind pickup_kind(ObjectKind k) noexcept {
     switch (k) {
@@ -37,6 +39,8 @@ PickupKind pickup_kind(ObjectKind k) noexcept {
         case ObjectKind::Shotgun: return PickupKind::Shotgun;
         case ObjectKind::Chaingun: return PickupKind::Chaingun;
         case ObjectKind::Launcher: return PickupKind::Launcher;
+        case ObjectKind::Armor: return PickupKind::Armor;
+        case ObjectKind::Powerup: return PickupKind::Powerup;
         default: return PickupKind::Key;
     }
 }
@@ -48,15 +52,22 @@ ObjectKind object_kind(PickupKind k) noexcept {
         case PickupKind::Shotgun: return ObjectKind::Shotgun;
         case PickupKind::Chaingun: return ObjectKind::Chaingun;
         case PickupKind::Launcher: return ObjectKind::Launcher;
+        case PickupKind::Armor: return ObjectKind::Armor;
+        case PickupKind::Powerup: return ObjectKind::Powerup;
     }
     return ObjectKind::Key;
 }
-bool is_enemy_kind(ObjectKind k) noexcept { return k == ObjectKind::Enemy || k == ObjectKind::Gunner || k == ObjectKind::Brute || k == ObjectKind::Skitter; }
+bool is_enemy_kind(ObjectKind k) noexcept {
+    return k == ObjectKind::Enemy || k == ObjectKind::Gunner || k == ObjectKind::Brute ||
+           k == ObjectKind::Skitter || k == ObjectKind::Boss;
+}
 EnemyKind enemy_kind(ObjectKind k) noexcept {
-    return k == ObjectKind::Gunner ? EnemyKind::Gunner : k == ObjectKind::Brute ? EnemyKind::Brute : k == ObjectKind::Skitter ? EnemyKind::Skitter : EnemyKind::Grunt;
+    return k == ObjectKind::Gunner ? EnemyKind::Gunner : k == ObjectKind::Brute ? EnemyKind::Brute
+         : k == ObjectKind::Skitter ? EnemyKind::Skitter : k == ObjectKind::Boss ? EnemyKind::Boss : EnemyKind::Grunt;
 }
 ObjectKind object_kind(EnemyKind k) noexcept {
-    return k == EnemyKind::Gunner ? ObjectKind::Gunner : k == EnemyKind::Brute ? ObjectKind::Brute : k == EnemyKind::Skitter ? ObjectKind::Skitter : ObjectKind::Enemy;
+    return k == EnemyKind::Gunner ? ObjectKind::Gunner : k == EnemyKind::Brute ? ObjectKind::Brute
+         : k == EnemyKind::Skitter ? ObjectKind::Skitter : k == EnemyKind::Boss ? ObjectKind::Boss : ObjectKind::Enemy;
 }
 
 }  // namespace
@@ -78,6 +89,11 @@ std::string object_name(EditObject o) {
         case ObjectKind::Health: return "HEALTH PACK";
         case ObjectKind::Ammo: return "AMMO";
         case ObjectKind::Key: return "KEY";
+        case ObjectKind::Boss: return "OVERLORD";
+        case ObjectKind::Armor: return "ARMOR";
+        case ObjectKind::Powerup: return "OVERCHARGE";
+        case ObjectKind::Light: return "LIGHT";
+        case ObjectKind::SecretWall: return "SECRET WALL";
         case ObjectKind::PlayerStart: return "PLAYER START";
     }
     return "?";
@@ -103,11 +119,13 @@ EditObject LevelEditor::object_at(int x, int y) const noexcept {
     const std::uint8_t id = level_.map.cell(x, y);
     if (id == kDoorId) return {ObjectKind::Door, 0};
     if (id == kLockedDoorId) return {ObjectKind::LockedDoor, 0};
+    if (id == kSecretWallId) return {ObjectKind::SecretWall, 0};
     if (id != 0) return {ObjectKind::Wall, id};
     if (at_cell(level_.spawn, x, y)) return {ObjectKind::PlayerStart, 0};
     for (const Vec2& p : level_.target_spawns) if (at_cell(p, x, y)) return {ObjectKind::Target, 0};
     for (const EnemySpawn& p : level_.enemy_spawns) if (at_cell(p.position, x, y)) return {object_kind(p.kind), 0};
     for (const PickupSpawn& p : level_.pickups) if (at_cell(p.position, x, y)) return {object_kind(p.kind), 0};
+    for (const LightSpawn& l : level_.lights) if (at_cell(l.position, x, y)) return {ObjectKind::Light, 0};
     return {};
 }
 
@@ -142,6 +160,8 @@ void LevelEditor::put(EditObject o, int x, int y) {
         case ObjectKind::Wall: level_.map.set_cell(x, y, o.wall_id); break;
         case ObjectKind::Door: level_.map.set_cell(x, y, kDoorId); break;
         case ObjectKind::LockedDoor: level_.map.set_cell(x, y, kLockedDoorId); break;
+        case ObjectKind::SecretWall: level_.map.set_cell(x, y, kSecretWallId); break;
+        case ObjectKind::Light: level_.lights.push_back({center_of(x, y)}); break;
         case ObjectKind::Target: level_.target_spawns.push_back(center_of(x, y)); break;
         case ObjectKind::PlayerStart: level_.spawn = center_of(x, y); break;
         case ObjectKind::None: break;
@@ -158,6 +178,7 @@ void LevelEditor::take(int x, int y) {
     std::erase_if(level_.target_spawns, here);
     std::erase_if(level_.enemy_spawns, [&](const EnemySpawn& p) { return here(p.position); });
     std::erase_if(level_.pickups, [&](const PickupSpawn& p) { return here(p.position); });
+    std::erase_if(level_.lights, [&](const LightSpawn& l) { return here(l.position); });
 }
 
 // Spawn lists are kept in row-major order, the order a saved file is read back in, so the level in memory is
@@ -168,6 +189,8 @@ void LevelEditor::touch() noexcept {
               [](const EnemySpawn& a, const EnemySpawn& b) { return row_major_less(a.position, b.position); });
     std::sort(level_.pickups.begin(), level_.pickups.end(),
               [](const PickupSpawn& a, const PickupSpawn& b) { return row_major_less(a.position, b.position); });
+    std::sort(level_.lights.begin(), level_.lights.end(),
+              [](const LightSpawn& a, const LightSpawn& b) { return row_major_less(a.position, b.position); });
     dirty_ = true;
     ++revision_;
 }

@@ -1,29 +1,38 @@
 # Architecture
 
-Status: describes the code as of v0.1.0. Items marked *(planned)* do not exist yet.
+**SORTED** is a C++20 / NASM x86-64 raycasting engine (`engine/`, `include/engine/`, `asm/`, `viewer/`). **FunkShot** (`game/`, `assets/`) is the game built on top of it. Dependencies point strictly downward: `game/` and `viewer/` depend only on public `include/engine/` headers, and `engine/` never includes OS headers outside `engine/platform/` and `engine/audio/SDLAudioDevice.cpp`.
 
-## Frame flow
+## Frame Flow
 
-`Engine::run(Application&)` loops: measure raw delta (virtual fixed delta when `deterministic`) -> `FrameTimer::advance` (clamps stalls, negatives, NaN) -> `IPlatform::poll_input` -> `FixedStepper::consume` -> `Application::fixed_update` per step -> `Application::render` into the engine-owned `Framebuffer` -> `IPlatform::present`. After the last frame `IPlatform::finalize` runs, then `Application::shutdown`.
+`Engine::run(Application&)` drives a fixed-timestep loop:
 
-Catch-up is bounded (`max_catchup_steps`, default 5): excess time is dropped, so a stall cannot cause a spiral.
+1. Measure raw frame delta (or fixed `dt` when `deterministic = true`), clamped via `FrameTimer::advance` (rejects NaN, negatives, and stalls above `max_frame_time`).
+2. `IPlatform::poll_input(input)` collects keyboard, mouse, wheel, and edge-triggered actions, merging any edge inputs carried from a previous zero-step frame (`carried.add_edges(...)`).
+3. `FixedStepper::consume(dt)` runs `Application::fixed_update(input, step)` up to `max_catchup_steps` (default `5`), clearing edges after the first step.
+4. `Application::render(framebuffer)` renders into the engine-owned `0xAARRGGBB` `Framebuffer`.
+5. `IPlatform::set_mouse_capture(app.wants_mouse_capture())` and `IPlatform::present(framebuffer, frame)` display the frame.
+6. On exit, `IPlatform::finalize(framebuffer)` writes any `--ppm` output and `Application::shutdown()` runs.
 
-## Modules
+## Engine Modules (`ge` namespace)
 
 | Module | Contents |
 | --- | --- |
-| core | `EngineConfig`, `Logger`, `FrameTimer`, `FixedStepper`, `Engine`, `Application`, `Status`, `Math` |
-| renderer | `Framebuffer`, `Camera`, `cast_ray`, `Renderer` |
-| world | `GridMap`, `Level` (enemy kinds, weapon pickups, themes), `parse_level`, `serialize_level_text`/`save_level_file`, `LevelEditor` (edit, select, save), `test_level()` |
-| physics | `collides_aabb`, `move_with_collision` |
-| platform | `IPlatform`, `InputState`, `HeadlessPlatform`, `ScriptedInput`, PPM/ASCII dump |
-| optimized | `scalar::` reference code, `opt::` dispatch to NASM |
-| game | `Player`, `update_player`, `GameApplication`, `demo_tour`, demo `main` |
+| `core` | `Engine`, `Application`, `EngineConfig` / CLI parser, `Settings` (`settings.ini`), `FrameTimer`, `FixedStepper`, `EventBus`, `Logger`, `Status`, `Math` |
+| `renderer` | `Framebuffer`, `Camera`, `cast_ray` (2D DDA + recessed sliding doors), `crosshair_target`, `Renderer` (flat + textured with precomputed `camera_x_` offsets), `Lighting` (`PointLight` radial + flicker lighting on walls/floors/ceilings), `TextureSet` (4 themes, 19 wall IDs including secret walls), `SpriteImage`, `SpriteRenderer`, `ParticleSystem`, `TextRenderer` |
+| `world` | `GridMap` (wall IDs + fractional `door_open` state), `DoorSystem` (smooth sliding animation for doors, locked doors, and secret push-walls), `Level`, `parse_level_text`, `serialize_level_text`, `save_level_file` (atomic write + round-trip check), `LevelEditor`, `EntityWorld` / `ComponentStorage`, `MotionBatch` |
+| `physics` | `collides_aabb`, `move_with_collision` (axis-separated sliding) |
+| `platform` | `IPlatform`, `InputState`, `SDLPlatform` (SDL3 window, relative mouse, wheel, configurable key bindings + fixed editor keys), `HeadlessPlatform`, `ScriptedInput`, `FrameDump` (PPM / ASCII), `PlatformFactory` |
+| `audio` | `AudioMixer` (16-voice stereo constant-power panner), `SoundBank` (`Synth` procedural synthesis), `Wav` (16-bit PCM writer), `SDLAudioDevice` |
+| `resources` | `AssetPath` (`GE_ASSETS`, CWD, `<exe>/../share/<stem>/assets`), `ResourceManager` |
+| `optimized` | `CpuFeatures` (CPUID + XGETBV), `scalar::` bit-exact C++ references, `opt::` runtime dispatch to NASM kernels (`fill_u32`, `fill_column_u32`, `fnv1a64_u32`, `vec2_madd`, `fog_blend`, `floor_span`, `wall_span`, `sprite_span`, `tint`) |
 
-Coordinates are y-down map space: angle 0 faces +x, positive turn is clockwise on the map, the camera's right vector is `(-dir.y, dir.x)`.
+## Coordinate & Format Conventions
 
-## Boundaries
+- **Map space**: `y`-down grid (`0` = empty floor, non-zero = solid wall; out of bounds = solid). Angle `0` faces `+x`; positive turn is clockwise; camera right vector is `(-dir.y, dir.x)`.
+- **Sliding doors**: `GridMap::door_open(x, y)` tracks opening progress in `[0, 1]`. Doors remain solid to movement until `0.85`, while `cast_ray` intersects the recessed midline panel at `u >= door_open` and passes rays through the open gap.
+- **Game layer (`game` namespace)**: `GameApplication` manages multi-stage campaign progression (`Intermission` between levels), `Player` (health, armor, overcharge buff, keys), `WeaponSystem` & `Definitions` tables, `Enemy` AI (`DistanceField` 8-connected BFS + `lead_aim` + Overlord boss spread volleys), `Projectiles` (rockets with LOS-blocked blast damage & self-damage, enemy bolts), `Hud`, and `GameAudio` (`EventBus` subscriber).
+- **Viewer (`viewer/main.cpp`)**: Standalone interactive level explorer and in-place `F2` level editor built strictly on `include/engine/`.
 
-- The engine owns the platform and framebuffer; the game never touches OS APIs.
-- The only OS-facing abstraction is `IPlatform`. A real window backend (SDL3, *planned*) implements it without engine changes; OS-specific files would live in `engine/platform/linux` and `engine/platform/windows`.
-- Prefabs and JSON levels are *planned*; their directories are kept empty on purpose. The renderer also provides `SpriteImage` (pixel art built from text, drawn as billboards with transparency, height and brightness) and `ParticleSystem` (a fixed pool of sparks, smoke and fire); the game layer owns the weapon and enemy definition tables (`game/Definitions.hpp`), projectiles and the sprite art.
+## Planned / Reserved
+
+Empty placeholder directories (`assets/manifests`, `assets/prefabs`, `tools/asset-validator`, `tools/level-editor`) and starter `.cpp` stubs from initial scaffolding remain reserved for future JSON/prefab tooling and are not compiled into `libsorted`.

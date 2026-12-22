@@ -114,15 +114,33 @@ void draw_hud(ge::Framebuffer& fb, const HudData& d) {
         }
 
     char buf[64];
-    std::snprintf(buf, sizeof buf, "WAVE %d", d.wave);
+    if (d.stage_count > 1) std::snprintf(buf, sizeof buf, "STAGE %d/%d  WAVE %d", d.stage, d.stage_count, d.wave);
+    else std::snprintf(buf, sizeof buf, "WAVE %d", d.wave);
     ge::draw_text_shadowed(fb, 4, 4, buf, yellow);
     std::snprintf(buf, sizeof buf, "TARGETS %d", d.targets_left);
     ge::draw_text_shadowed(fb, 4, 14, buf, white);
+    if (d.secrets_total > 0) {
+        std::snprintf(buf, sizeof buf, "SECRETS %d/%d", d.secrets_found, d.secrets_total);
+        ge::draw_text_shadowed(fb, 4, 24, buf, ge::pack_rgb(180, 210, 255));
+    }
 
     std::snprintf(buf, sizeof buf, "SCORE %05d", d.score);
     ge::draw_text_shadowed(fb, w - ge::text_width(buf) - 4, 4, buf, white);
 
-    // Health bar above the ammo line.
+    // Armor & Health bars above the ammo line.
+    if (d.armor > 0) {
+        const int bar_w = 60;
+        const int filled = d.max_armor > 0 ? std::clamp(d.armor * bar_w / d.max_armor, 0, bar_w) : 0;
+        const std::uint32_t armor_col = ge::pack_rgb(90, 175, 255);
+        std::snprintf(buf, sizeof buf, "ARMOR %d", d.armor);
+        ge::draw_text_shadowed(fb, 4, h - 50, buf, armor_col);
+        fill_rect(fb, 4, h - 40, 4 + bar_w, h - 37, ge::pack_rgb(30, 35, 45));
+        fill_rect(fb, 4, h - 40, 4 + filled, h - 37, armor_col);
+    }
+    if (d.overcharge_seconds > 0.0) {
+        std::snprintf(buf, sizeof buf, "2X OVERCHARGE %.1FS", d.overcharge_seconds);
+        ge::draw_text_shadowed(fb, (w - ge::text_width(buf)) / 2, 14, buf, ge::pack_rgb(255, 220, 70));
+    }
     {
         const int bar_w = 60;
         const int filled = d.max_health > 0 ? std::clamp(d.health * bar_w / d.max_health, 0, bar_w) : 0;
@@ -138,15 +156,16 @@ void draw_hud(ge::Framebuffer& fb, const HudData& d) {
     }
 
     // Weapon bar: slot numbers 1-4, owned ones lit, the one in hand highlighted.
+    const int wy = d.armor > 0 ? h - 74 : h - 58;
     for (int i = 0; i < 4; ++i) {
         const bool owned = ((d.owned_weapons >> static_cast<unsigned>(i)) & 1u) != 0;
         const bool current = i == d.weapon;
         const int x = 4 + i * 14;
-        fill_rect(fb, x, h - 58, x + 12, h - 46, current ? yellow : owned ? ge::pack_rgb(90, 96, 110) : ge::pack_rgb(35, 36, 42));
+        fill_rect(fb, x, wy, x + 12, wy + 12, current ? yellow : owned ? ge::pack_rgb(90, 96, 110) : ge::pack_rgb(35, 36, 42));
         char digit[2] = {static_cast<char>('1' + i), 0};
-        ge::draw_text(fb, x + 4, h - 56, digit, current ? ge::pack_rgb(20, 20, 20) : owned ? white : ge::pack_rgb(80, 82, 90));
+        ge::draw_text(fb, x + 4, wy + 2, digit, current ? ge::pack_rgb(20, 20, 20) : owned ? white : ge::pack_rgb(80, 82, 90));
     }
-    ge::draw_text_shadowed(fb, 4, h - 44, d.weapon_name, yellow);
+    ge::draw_text_shadowed(fb, 4, wy + 14, d.weapon_name, yellow);
 
     if (d.reloading) {
         ge::draw_text_shadowed(fb, 4, h - 12, "RELOADING", red);
@@ -216,6 +235,23 @@ void draw_pause_screen(ge::Framebuffer& fb) {
     centered(fb, h / 3, "PAUSED", ge::pack_rgb(250, 220, 90), 3);
     centered(fb, h / 2 + 8, "ESC OR ENTER RESUME", ge::pack_rgb(235, 235, 235));
     centered(fb, h / 2 + 20, "Q QUIT", ge::pack_rgb(200, 200, 200));
+}
+
+void draw_intermission_screen(ge::Framebuffer& fb, const HudData& d) {
+    dim(fb, 38);
+    const int h = fb.height();
+    centered(fb, h / 5, "STAGE CLEAR!", ge::pack_rgb(250, 220, 90), 2);
+    char buf[64];
+    std::snprintf(buf, sizeof buf, "STAGE %d OF %d: %s", d.stage, d.stage_count, d.level_name);
+    centered(fb, h / 5 + 24, buf, ge::pack_rgb(190, 230, 255));
+    std::snprintf(buf, sizeof buf, "SCORE %05d", d.score);
+    centered(fb, h / 2 - 8, buf, ge::pack_rgb(235, 235, 235), 2);
+    if (d.secrets_total > 0) {
+        std::snprintf(buf, sizeof buf, "SECRETS %d OF %d", d.secrets_found, d.secrets_total);
+        centered(fb, h / 2 + 12, buf, ge::pack_rgb(180, 210, 255));
+    }
+    centered(fb, h * 3 / 4 - 6, "ENTER NEXT STAGE", ge::pack_rgb(120, 255, 120));
+    centered(fb, h * 3 / 4 + 6, "Q QUIT", ge::pack_rgb(200, 200, 200));
 }
 
 void draw_victory_screen(ge::Framebuffer& fb, const HudData& d) {

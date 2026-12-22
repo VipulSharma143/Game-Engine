@@ -1,0 +1,21 @@
+; Iron Citadel: campaign finale with flickering torches, secret stash, armor, overcharge and the Overlord boss.
+name: Iron Citadel
+angle: 0
+waves: 4
+theme: foundry
+map:
+eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+e..O.......e....U....e......O..e
+e..S..E....D.........D...G.....e
+e..........e..O...O..e.........e
+e.P..A.....e.........e.....K...e
+eeeeee=eeeee.........eeeeeDeeeee
+e....R.....e...eee...e.........e
+e..Q...H...e...e.e...e....B....e
+eeeeeeeeee.e.........e.eeeeeeeee
+e..........D.........L....U....e
+e..O.......e.........e...C..O..e
+e......F...e....Z....e.........e
+e..........e.........e....H....e
+e..O.......e..O...O..e......O..e
+eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee

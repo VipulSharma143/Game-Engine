@@ -268,6 +268,8 @@ TextureSet TextureSet::make_procedural(std::string_view theme) {
     make_rust(s.walls_[15], {120, 125, 135}, 15);
     make_lava(s.walls_[16], 16);
     make_glass(s.walls_[17], {130, 200, 240}, 17);
+    make_brick(s.walls_[18], {195, 58, 58}, 18);  // secret wall: looks like wall 1 with subtle mortar crack
+    for (int x = 26; x < 38; ++x) s.walls_[18].set(x, 31, tint({120, 40, 40}, 65));
     if (theme == "foundry") {
         make_grate(s.floors_[0], {105, 95, 90}, 22);
         make_grate(s.floors_[1], {80, 72, 68}, 23);

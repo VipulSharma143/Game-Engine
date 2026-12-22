@@ -23,9 +23,16 @@ struct HudData {
     int score = 0;
     int health = 100;
     int max_health = 100;
+    int armor = 0;
+    int max_armor = 100;
+    double overcharge_seconds = 0.0;
     int keys = 0;
     int wave = 1;
     int waves_to_win = 3;
+    int stage = 1;
+    int stage_count = 1;
+    int secrets_found = 0;
+    int secrets_total = 0;
     unsigned shots = 0;
     unsigned hits = 0;
     const char* level_name = "";
@@ -45,6 +52,7 @@ void draw_hud(ge::Framebuffer& fb, const HudData& hud);
 // Full-screen overlays: they darken the scene behind them.
 void draw_menu_screen(ge::Framebuffer& fb, const HudData& hud);
 void draw_pause_screen(ge::Framebuffer& fb);
+void draw_intermission_screen(ge::Framebuffer& fb, const HudData& hud);
 void draw_victory_screen(ge::Framebuffer& fb, const HudData& hud);
 void draw_gameover_screen(ge::Framebuffer& fb, const HudData& hud);
 

@@ -43,12 +43,11 @@ void GameApplication::place_pickup(ge::PickupKind kind, ge::Vec2 position) {
 }
 
 ge::Vec2 GameApplication::enemy_position(std::size_t i) const {
-    // EntityWorld::get is non-const; look the transform up through a const-correct copy of the handle.
-    return const_cast<ge::EntityWorld&>(entities_).get<ge::Transform>(enemies_.at(i))->position;
+    return entities_.get<ge::Transform>(enemies_.at(i))->position;
 }
 
 EnemyState GameApplication::enemy_state(std::size_t i) const {
-    return const_cast<ge::EntityWorld&>(entities_).get<Enemy>(enemies_.at(i))->state;
+    return entities_.get<Enemy>(enemies_.at(i))->state;
 }
 
 void GameApplication::kill_enemy(std::size_t i) {
@@ -63,6 +62,11 @@ void GameApplication::remove_pickup(std::size_t i) {
 
 void GameApplication::damage_player(int amount) {
     if (player_.health <= 0) return;
+    if (player_.armor > 0 && amount > 1) {
+        const int absorbed = std::min(player_.armor, (amount + 1) / 2);
+        player_.armor -= absorbed;
+        amount -= absorbed;
+    }
     player_.health = std::max(0, player_.health - amount);
     hurt_flash_ = 1.0;
     events_.publish(PlayerHit{amount, player_.health});
@@ -97,8 +101,16 @@ void GameApplication::update_enemies(double dt) {
         if (d.attack) damage_player(en->damage);
         if (d.fire) {
             // Aim where the player is going, not where they were; imperfectly (kLeadFactor) so strafing still works.
-            const ge::Vec2 aim = lead_aim(t->position, player_.position, player_velocity_, en->shot_speed, kLeadFactor);
-            spawn_enemy_bolt(i, (aim.x == 0.0 && aim.y == 0.0) ? d.aim : aim);
+            const ge::Vec2 base_aim = lead_aim(t->position, player_.position, player_velocity_, en->shot_speed, kLeadFactor);
+            const ge::Vec2 aim = (base_aim.x == 0.0 && base_aim.y == 0.0) ? d.aim : base_aim;
+            if (en->kind == ge::EnemyKind::Boss) {
+                for (double off : {-0.16, 0.0, 0.16}) {
+                    const double c = std::cos(off), s = std::sin(off);
+                    spawn_enemy_bolt(i, {aim.x * c - aim.y * s, aim.x * s + aim.y * c});
+                }
+            } else {
+                spawn_enemy_bolt(i, aim);
+            }
         }
         if (state_ != GameState::Playing) return;
     }
@@ -168,6 +180,18 @@ void GameApplication::update_pickups() {
                     ++player_.keys;
                     take = true;
                     break;
+                case ge::PickupKind::Armor:
+                    if (player_.armor < player_.max_armor) {
+                        player_.armor = std::min(player_.max_armor, player_.armor + 50);
+                        add_feed("ARMOR +50");
+                        take = true;
+                    }
+                    break;
+                case ge::PickupKind::Powerup:
+                    player_.overcharge_timer = 12.0;
+                    add_feed("OVERCHARGE! 2X DAMAGE");
+                    take = true;
+                    break;
             }
         }
         if (take) {
@@ -182,7 +206,7 @@ void GameApplication::update_pickups() {
 void GameApplication::try_use_door() {
     const ge::RayHit hit = ge::cast_ray(level_.map, player_.position, ge::heading_vector(player_.angle));
     if (!hit.hit || hit.distance > kUseDistance) return;
-    if (hit.wall_id != ge::kDoorId && hit.wall_id != ge::kLockedDoorId) return;
+    if (!ge::is_door_wall(hit.wall_id)) return;
     if (hit.wall_id == ge::kLockedDoorId) {
         if (player_.keys <= 0) {
             events_.publish(DoorLocked{hit.cell_x, hit.cell_y});
@@ -191,9 +215,15 @@ void GameApplication::try_use_door() {
         }
         --player_.keys;
     }
-    level_.map.set_cell(hit.cell_x, hit.cell_y, 0);
-    ++map_version_;
-    events_.publish(DoorOpened{hit.cell_x, hit.cell_y});
+    if (!doors_.trigger(level_.map, hit.cell_x, hit.cell_y)) return;
+    if (hit.wall_id == ge::kSecretWallId) {
+        ++secrets_found_;
+        score_ += 200;
+        add_feed("SECRET FOUND! +200");
+        events_.publish(SecretFound{hit.cell_x, hit.cell_y, 200});
+    } else {
+        events_.publish(DoorOpened{hit.cell_x, hit.cell_y});
+    }
 }
 
 }  // namespace game

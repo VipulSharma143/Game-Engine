@@ -22,6 +22,25 @@ static_assert(offsetof(FloorSpanParams, fy) == 16 && offsetof(FloorSpanParams, s
               offsetof(FloorSpanParams, sy) == 48 && offsetof(FloorSpanParams, parity) == 64 &&
               offsetof(FloorSpanParams, texels) == 80, "FloorSpanParams is read by span.asm");
 
+struct alignas(32) WallSpanParams {
+    double tpos[2];               // +0   texture y for pixel 0 (both lanes equal)
+    double step[2];               // +16  step per pixel
+    std::uint32_t tx[4];          // +32  texel x in [0, 63] in every lane
+    const std::uint32_t* texels;  // +48  64x64 texture pixels
+};
+static_assert(offsetof(WallSpanParams, step) == 16 && offsetof(WallSpanParams, tx) == 32 &&
+              offsetof(WallSpanParams, texels) == 48, "WallSpanParams is read by span.asm");
+
+inline WallSpanParams make_wall_span_params(const std::uint32_t* texels, double tpos, double step,
+                                            std::uint32_t tx) noexcept {
+    WallSpanParams p{};
+    p.tpos[0] = p.tpos[1] = tpos;
+    p.step[0] = p.step[1] = step;
+    for (std::uint32_t& lane : p.tx) lane = tx & 63u;
+    p.texels = texels;
+    return p;
+}
+
 inline FloorSpanParams make_floor_span_params(const std::uint32_t* texels, double fx, double fy, double sx, double sy,
                                               std::uint32_t parity_mask) noexcept {
     FloorSpanParams p{};
@@ -90,6 +109,8 @@ struct FogParams {
 extern "C" {
 void ge_floor_span_sse2(std::uint32_t* dst, std::size_t count, const ge::opt::FloorSpanParams* params);
 void ge_floor_span_avx2(std::uint32_t* dst, std::size_t count, const ge::opt::FloorSpanParams* params);
+void ge_wall_span_sse2(std::uint32_t* dst, std::size_t count, const ge::opt::WallSpanParams* params);
+void ge_wall_span_avx2(std::uint32_t* dst, std::size_t count, const ge::opt::WallSpanParams* params);
 std::uint32_t ge_sprite_span_sse2(std::uint32_t* dst, std::size_t count, const ge::opt::SpriteSpanParams* params);
 std::uint32_t ge_sprite_span_avx2(std::uint32_t* dst, std::size_t count, const ge::opt::SpriteSpanParams* params);
 void ge_tint_sse2(std::uint32_t* px, std::size_t count, const ge::opt::TintParams* params);
@@ -172,6 +193,9 @@ void fog_blend(std::uint32_t* dst, const std::uint32_t* src, std::size_t count, 
 
 // One screen row of floor or ceiling; see scalar::floor_span. |position| must stay below 2^30.
 void floor_span(std::uint32_t* dst, std::size_t count, const FloorSpanParams& params) noexcept;
+
+// One wall column of 64x64 texels; see scalar::wall_span. |tpos| must stay below 2^30.
+void wall_span(std::uint32_t* dst, std::size_t count, const WallSpanParams& params) noexcept;
 
 // One row of a sprite; see scalar::sprite_span. `params.row` is the image row, `params.ix` the texel column
 // of each of the `count` pixels. Returns true if any pixel was written.

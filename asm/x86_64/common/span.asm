@@ -25,6 +25,12 @@
 %define FS_PM   64      ; uint32[4]  0 or 1: 1 = pick the texture by (cx + cy) & 1 (floor checkerboard)
 %define FS_TEX  80      ; const uint32_t*  texels: 64x64 texture, or two of them back to back
 
+; WallSpanParams layout
+%define WS_TPOS 0       ; double[2]  texture y for pixel 0 (both lanes equal)
+%define WS_STEP 16      ; double[2]  step per pixel
+%define WS_TX   32      ; uint32[4]  texel x in [0, 63] in every lane
+%define WS_TEX  48      ; const uint32_t*  64x64 texture pixels
+
 ; SpriteSpanParams layout
 %define SP_L    0       ; uint16[16] light  (8.8 fixed point, 0..1023) in every word
 %define SP_F    32      ; uint16[16] flash  (0..256) in every word
@@ -350,6 +356,100 @@ GE_FUNC ge_sprite_span_avx2
 .done:
     vzeroupper
     mov         eax, r11d
+    ret
+
+; ======================================================================================
+; Wall column
+;   dst[i] = texels[ ((int(tpos + i * step) & 63) << 6) | tx ]
+; void ge_wall_span_sse2(uint32_t* dst, size_t count, const WallSpanParams* p)
+; void ge_wall_span_avx2(uint32_t* dst, size_t count, const WallSpanParams* p)
+; ======================================================================================
+
+%macro WS_PAIR_SSE2 0
+    movapd      xmm0, xmm4
+    mulpd       xmm0, [A3 + WS_STEP]
+    addpd       xmm0, [A3 + WS_TPOS]
+    cvttpd2dq   xmm0, xmm0
+    pand        xmm0, [ge_k_63_d]
+    pslld       xmm0, 6
+    por         xmm0, xmm5
+%endmacro
+
+GE_FUNC ge_wall_span_sse2
+    mov         A4, [A3 + WS_TEX]
+    movapd      xmm4, [ge_k_iv0_sse]
+    movdqa      xmm5, [A3 + WS_TX]
+.loop2:
+    cmp         A2, 2
+    jb          .tail
+    WS_PAIR_SSE2
+    movd        eax, xmm0
+    pshufd      xmm0, xmm0, 1
+    movd        r10d, xmm0
+    mov         eax, [A4 + rax*4]
+    mov         r10d, [A4 + r10*4]
+    mov         [A1], eax
+    mov         [A1 + 4], r10d
+    add         A1, 8
+    addpd       xmm4, [ge_k_two_pd]
+    sub         A2, 2
+    jmp         .loop2
+.tail:
+    test        A2, A2
+    jz          .done
+    WS_PAIR_SSE2
+    movd        eax, xmm0
+    mov         eax, [A4 + rax*4]
+    mov         [A1], eax
+.done:
+    ret
+
+%macro WS_QUAD_AVX2 0
+    vbroadcastsd ymm1, [A3 + WS_STEP]
+    vmulpd      ymm0, ymm3, ymm1
+    vbroadcastsd ymm1, [A3 + WS_TPOS]
+    vaddpd      ymm0, ymm0, ymm1
+    vcvttpd2dq  xmm0, ymm0
+    vpand       xmm0, xmm0, [ge_k_63_d]
+    vpslld      xmm0, xmm0, 6
+    vpor        xmm0, xmm0, [A3 + WS_TX]
+%endmacro
+
+%macro WS_OCT_AVX2 0
+    vmovapd     ymm3, ymm5
+    WS_QUAD_AVX2
+    vmovdqa     xmm4, xmm0
+    vaddpd      ymm3, ymm5, [ge_k_four_pd]
+    WS_QUAD_AVX2
+    vinserti128 ymm4, ymm4, xmm0, 1
+%endmacro
+
+GE_FUNC ge_wall_span_avx2
+    mov         A4, [A3 + WS_TEX]
+    vmovapd     ymm5, [ge_k_iv0_avx]
+.loop8:
+    cmp         A2, 8
+    jb          .tail
+    WS_OCT_AVX2
+    vpcmpeqd    ymm3, ymm3, ymm3
+    vpgatherdd  ymm0, [A4 + ymm4*4], ymm3
+    vmovdqu     [A1], ymm0
+    add         A1, 32
+    vaddpd      ymm5, ymm5, [ge_k_eight_pd]
+    sub         A2, 8
+    jmp         .loop8
+.tail:
+    test        A2, A2
+    jz          .done
+    WS_OCT_AVX2
+    vmovd       xmm1, A2D
+    vpbroadcastd ymm1, xmm1
+    vpcmpgtd    ymm1, ymm1, [ge_k_lane_ids]
+    vmovdqa     ymm3, ymm1
+    vpgatherdd  ymm0, [A4 + ymm4*4], ymm3
+    vpmaskmovd  [A1], ymm1, ymm0
+.done:
+    vzeroupper
     ret
 
 GE_END

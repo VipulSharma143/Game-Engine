@@ -39,10 +39,11 @@ Selected at run time together with the fog kernel (`set_fog_kernel` / `--fog-ker
 | C++ wrapper | NASM symbols | What it does |
 | --- | --- | --- |
 | `opt::floor_span(dst, count, params)` | `ge_floor_span_sse2`, `ge_floor_span_avx2` | one screen row of floor/ceiling: position `fx + i*sx` (separate multiply and add), floor via truncate-and-correct (SSE2) or `vroundpd` (AVX2), texel fetch by scalar loads (SSE2) or `vpgatherdd` (AVX2). `|position| < 2^30` |
+| `opt::wall_span(dst, count, params)` | `ge_wall_span_sse2`, `ge_wall_span_avx2` | one vertical wall column of 64x64 texels: `ty = int(tpos + i*step) & 63`, texel index `(ty << 6) | tx` via scalar loads (SSE2) or `vpgatherdd` (AVX2). `|tpos| < 2^30` |
 | `opt::sprite_span(dst, count, params)` | `ge_sprite_span_sse2`, `ge_sprite_span_avx2` | one sprite row: gather by `ix[i]` (negative = skip), alpha >= 128 test, fixed-point shade, masked store; returns whether anything was written. Reads `ix` for exactly `count` entries |
 | `opt::tint(px, count, params)` | `ge_tint_sse2`, `ge_tint_avx2` | in place, per channel `min(255, ((c*mul)>>8) + add)` |
 
-The 16-bit tricks used: `(c*L)>>8` is computed as `pmulhuw(c<<8, L)` (the colour byte is unpacked into the *high* byte of each word, which is also free), and `255 - v` as `v xor 255`. Reference implementations: `ge::scalar::floor_span`, `shade_u32`, `sprite_span`, `tint_u32`. These routines do not use a stack frame. They never use FMA: the C++ reference must give the same bits, hence `-ffp-contract=off`.
+The 16-bit tricks used: `(c*L)>>8` is computed as `pmulhuw(c<<8, L)` (the colour byte is unpacked into the *high* byte of each word, which is also free), and `255 - v` as `v xor 255`. Reference implementations: `ge::scalar::floor_span`, `wall_span`, `shade_u32`, `sprite_span`, `tint_u32`. These routines do not use a stack frame. They never use FMA: the C++ reference must give the same bits, hence `-ffp-contract=off`.
 
 ## Calling conventions
 

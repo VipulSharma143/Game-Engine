@@ -14,7 +14,21 @@ std::uint8_t GridMap::cell(int x, int y) const noexcept {
 
 void GridMap::set_cell(int x, int y, std::uint8_t id) noexcept {
     if (x < 0 || y < 0 || x >= width_ || y >= height_) return;
-    cells_[static_cast<std::size_t>(y) * static_cast<std::size_t>(width_) + static_cast<std::size_t>(x)] = id;
+    const std::size_t idx = static_cast<std::size_t>(y) * static_cast<std::size_t>(width_) + static_cast<std::size_t>(x);
+    cells_[idx] = id;
+    if (!door_open_.empty()) door_open_[idx] = 0.0f;
+}
+
+float GridMap::door_open(int x, int y) const noexcept {
+    if (door_open_.empty() || x < 0 || y < 0 || x >= width_ || y >= height_) return 0.0f;
+    return door_open_[static_cast<std::size_t>(y) * static_cast<std::size_t>(width_) + static_cast<std::size_t>(x)];
+}
+
+void GridMap::set_door_open(int x, int y, float open) noexcept {
+    if (x < 0 || y < 0 || x >= width_ || y >= height_) return;
+    if (door_open_.empty()) door_open_.assign(cells_.size(), 0.0f);
+    const float clamped = open < 0.0f ? 0.0f : (open > 1.0f ? 1.0f : open);
+    door_open_[static_cast<std::size_t>(y) * static_cast<std::size_t>(width_) + static_cast<std::size_t>(x)] = clamped;
 }
 
 std::optional<Level> parse_level(std::span<const std::string_view> rows, std::string& error) {
@@ -47,17 +61,23 @@ std::optional<Level> parse_level(std::span<const std::string_view> rows, std::st
                 level.spawn = {static_cast<double>(x) + 0.5, static_cast<double>(y) + 0.5};
             } else if (c == 'T') {
                 level.target_spawns.push_back({static_cast<double>(x) + 0.5, static_cast<double>(y) + 0.5});
-            } else if (c == 'E' || c == 'G' || c == 'B' || c == 'F') {
-                const EnemyKind kind = c == 'E' ? EnemyKind::Grunt : c == 'G' ? EnemyKind::Gunner : c == 'B' ? EnemyKind::Brute : EnemyKind::Skitter;
+            } else if (c == 'E' || c == 'G' || c == 'B' || c == 'F' || c == 'Z') {
+                const EnemyKind kind = c == 'E' ? EnemyKind::Grunt : c == 'G' ? EnemyKind::Gunner
+                                        : c == 'B' ? EnemyKind::Brute : c == 'F' ? EnemyKind::Skitter : EnemyKind::Boss;
                 level.enemy_spawns.push_back({{static_cast<double>(x) + 0.5, static_cast<double>(y) + 0.5}, kind});
-            } else if (c == 'H' || c == 'A' || c == 'K' || c == 'S' || c == 'C' || c == 'R') {
+            } else if (c == 'H' || c == 'A' || c == 'K' || c == 'S' || c == 'C' || c == 'R' || c == 'U' || c == 'Q') {
                 const PickupKind kind = c == 'H' ? PickupKind::Health : c == 'A' ? PickupKind::Ammo : c == 'K' ? PickupKind::Key
-                                        : c == 'S' ? PickupKind::Shotgun : c == 'C' ? PickupKind::Chaingun : PickupKind::Launcher;
+                                        : c == 'S' ? PickupKind::Shotgun : c == 'C' ? PickupKind::Chaingun
+                                        : c == 'R' ? PickupKind::Launcher : c == 'U' ? PickupKind::Armor : PickupKind::Powerup;
                 level.pickups.push_back({kind, {static_cast<double>(x) + 0.5, static_cast<double>(y) + 0.5}});
+            } else if (c == 'O') {
+                level.lights.push_back({{static_cast<double>(x) + 0.5, static_cast<double>(y) + 0.5}});
             } else if (c == 'D') {
                 id = kDoorId;
             } else if (c == 'L') {
                 id = kLockedDoorId;
+            } else if (c == '=') {
+                id = kSecretWallId;
             } else if (c != '.' && c != ' ') {
                 error = std::string("unknown map character '") + c + "'";
                 return std::nullopt;

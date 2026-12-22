@@ -88,6 +88,8 @@ ParseResult parse_arguments(int argc, const char* const* argv, EngineConfig& con
             config.settings_path = v;
         } else if (std::strcmp(arg, "--list-levels") == 0) {
             config.list_levels = true;
+        } else if (std::strcmp(arg, "--campaign") == 0) {
+            config.campaign = true;
         } else if (std::strcmp(arg, "--no-menu") == 0) {
             config.start_in_menu = false;  // main() also skips enabling the menu when this flag is present
         } else if (std::strcmp(arg, "--fog-kernel") == 0) {
@@ -134,6 +136,7 @@ const char* usage_text() noexcept {
            "  --window / --headless    force a window (needs SDL3 + display) or no window (default: auto)\n"
            "  --scale N                window size multiplier (default 3)\n"
            "  --level NAME|FILE        play assets/levels/NAME.txt or a level file (default: built-in)\n"
+           "  --campaign               play multi-level campaign order\n"
            "  --list-levels            list available levels and exit\n"
            "  --settings FILE          settings file (default: ./settings.ini if present)\n"
            "  --assets DIR             assets directory (default: searched near the executable)\n"

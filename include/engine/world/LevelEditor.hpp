@@ -19,7 +19,8 @@ namespace ge {
 // Enemy is the grunt; the other enemy kinds and the weapon pickups come after the original kinds.
 enum class ObjectKind : std::uint8_t {
     None, Wall, Door, LockedDoor, Target, Enemy, Health, Ammo, Key, PlayerStart,
-    Gunner, Brute, Skitter, Shotgun, Chaingun, Launcher
+    Gunner, Brute, Skitter, Shotgun, Chaingun, Launcher,
+    Boss, Armor, Powerup, Light, SecretWall
 };
 
 struct EditObject {
@@ -32,7 +33,8 @@ struct EditObject {
 std::string object_name(EditObject object);
 // True for objects the player cannot walk through.
 constexpr bool is_solid_object(EditObject o) noexcept {
-    return o.kind == ObjectKind::Wall || o.kind == ObjectKind::Door || o.kind == ObjectKind::LockedDoor;
+    return o.kind == ObjectKind::Wall || o.kind == ObjectKind::Door || o.kind == ObjectKind::LockedDoor ||
+           o.kind == ObjectKind::SecretWall;
 }
 
 class LevelEditor {

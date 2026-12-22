@@ -64,6 +64,8 @@ struct EngineConfig {
     std::string settings_path;     // empty = ./settings.ini if present
     bool start_in_menu = false;    // show the title screen first (window mode)
     bool list_levels = false;      // print available levels and exit
+    bool campaign = false;         // play multi-level campaign order
+    std::string window_title = "SORTED Engine";
 };
 
 // Returns an empty string when valid, otherwise a description of the first problem.

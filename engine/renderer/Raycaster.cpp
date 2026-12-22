@@ -11,7 +11,7 @@ RayHit cast_ray(const GridMap& map, Vec2 origin, Vec2 dir) noexcept {
     int cx = static_cast<int>(std::floor(origin.x));
     int cy = static_cast<int>(std::floor(origin.y));
 
-    if (map.is_solid(cx, cy)) {
+    if (map.is_solid(cx, cy) && map.door_open(cx, cy) <= 0.0f) {
         hit.hit = true;
         hit.cell_x = cx;
         hit.cell_y = cy;
@@ -38,14 +38,35 @@ RayHit cast_ray(const GridMap& map, Vec2 origin, Vec2 dir) noexcept {
             cy += step_y;
             y_side = true;
         }
-        if (map.is_solid(cx, cy)) {
-            hit.hit = true;
-            hit.cell_x = cx;
-            hit.cell_y = cy;
-            hit.wall_id = map.cell(cx, cy);
-            hit.y_side = y_side;
-            hit.distance = y_side ? side_y - delta_y : side_x - delta_x;
-            return hit;
+        if (map.cell(cx, cy) != 0) {
+            const float open = map.door_open(cx, cy);
+            if (open <= 0.0f) {
+                hit.hit = true;
+                hit.cell_x = cx;
+                hit.cell_y = cy;
+                hit.wall_id = map.cell(cx, cy);
+                hit.y_side = y_side;
+                hit.distance = y_side ? side_y - delta_y : side_x - delta_x;
+                return hit;
+            }
+            if (open < 1.0f) {
+                // Recessed sliding door along the cell's midline.
+                const double t_mid = y_side ? (std::fabs(dir.y) > 1e-12 ? (cy + 0.5 - origin.y) / dir.y : -1.0)
+                                            : (std::fabs(dir.x) > 1e-12 ? (cx + 0.5 - origin.x) / dir.x : -1.0);
+                if (t_mid > 0.0) {
+                    const double coord = y_side ? (origin.x + dir.x * t_mid - cx) : (origin.y + dir.y * t_mid - cy);
+                    if (coord >= static_cast<double>(open) && coord < 1.0) {
+                        hit.hit = true;
+                        hit.cell_x = cx;
+                        hit.cell_y = cy;
+                        hit.wall_id = map.cell(cx, cy);
+                        hit.y_side = y_side;
+                        hit.distance = t_mid;
+                        hit.door_offset = static_cast<double>(open);
+                        return hit;
+                    }
+                }
+            }
         }
     }
     return hit;
@@ -57,7 +78,8 @@ namespace ge {
 
 double wall_texture_u(Vec2 origin, Vec2 ray, const RayHit& hit) noexcept {
     const double along = hit.y_side ? origin.x + ray.x * hit.distance : origin.y + ray.y * hit.distance;
-    double u = along - std::floor(along);
+    double u = along - std::floor(along) - hit.door_offset;
+    if (u < 0.0) u = 0.0;
     // Screen-right is right_of(forward) = (-fy, fx) in this engine: facing -x the right side is -y,
     // facing +y it is -x. Flip in those two cases so u always grows towards screen-right.
     if ((!hit.y_side && ray.x < 0.0) || (hit.y_side && ray.y > 0.0)) u = 1.0 - u;
@@ -97,6 +119,7 @@ CrosshairTarget crosshair_target(const Level& level, const Camera& camera, doubl
     for (const Vec2& p : level.target_spawns) consider(p);
     for (const EnemySpawn& p : level.enemy_spawns) consider(p.position);
     for (const PickupSpawn& p : level.pickups) consider(p.position);
+    for (const LightSpawn& l : level.lights) consider(l.position);
 
     const double t = clamp(std::min(reach, wall_distance - 0.01), 0.0, reach);
     out.free_x = static_cast<int>(std::floor(camera.position.x + dir.x * t));

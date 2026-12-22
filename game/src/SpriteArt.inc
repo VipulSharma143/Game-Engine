@@ -175,3 +175,83 @@ constexpr std::pair<char, std::uint32_t> kLauncherIconPalette[] = {
     {'d', 0xFF50505Au},
 };
 
+constexpr std::string_view kBossRows[] = {
+    "..hh................hh..",
+    "..hhh..............hhh..",
+    "..khhkkkkkkkkkkkkkkhhk..",
+    "...kggggggggggggggggk...",
+    "..kgggeeggggggggeegggk..",
+    "..kgggeeggggggggeegggk..",
+    "..kggggggggggggggggggk..",
+    "..kggggkkkkkkkkkkggggk..",
+    "...kggkwwwwwwwwwwkggk...",
+    "....kkggggggggggggkk....",
+    ".kkkkGGGGGGGGGGGGGGkkkk.",
+    "kgggGGGGGGccccGGGGGGgggk",
+    "kgggGGGGGccccccGGGGGgggk",
+    "kgggGGGGGccCCccGGGGGgggk",
+    "kgggGGGGGccccccGGGGGgggk",
+    "kgggkGGGGGccccGGGGGkgggk",
+    "kgggkGGGGGGGGGGGGGGkgggk",
+    ".kgkkGGGGGGGGGGGGGGkkgk.",
+    "..kkttttttttttttttttkk..",
+    "....kGGGGGGkkGGGGGGk....",
+    "....kGGGGGGkkGGGGGGk....",
+    "....kGGGGGGkkGGGGGGk....",
+    "...kgggggggkkgggggggk...",
+    "...kkkkkkkkkkkkkkkkkk...",
+};
+constexpr std::pair<char, std::uint32_t> kBossPalette[] = {
+    {'k', 0xFF120810u},
+    {'g', 0xFF9E2634u},
+    {'G', 0xFF5A1624u},
+    {'h', 0xFFFFD860u},
+    {'e', 0xFFFF3020u},
+    {'w', 0xFFF2ECE0u},
+    {'c', 0xFFFFA030u},
+    {'C', 0xFFFFFFA0u},
+    {'t', 0xFFC49238u},
+};
+
+constexpr std::string_view kArmorIconRows[] = {
+    "................",
+    "..kkkk....kkkk..",
+    ".kbbbbkkkkbbbbk.",
+    "kbbbbbbhhbbbbbbk",
+    "kbbbbbhhhhbbbbbk",
+    "kbbbbbbbbbbbbbbk",
+    ".kbbbbBBBBbbbbk.",
+    ".kbbbbBBBBbbbbk.",
+    "..kbbbBBBBbbbk..",
+    "..kbbbbbbbbbkk..",
+    "...kkkkkkkkkk...",
+    "................",
+};
+constexpr std::pair<char, std::uint32_t> kArmorIconPalette[] = {
+    {'k', 0xFF101824u},
+    {'b', 0xFF4090E0u},
+    {'B', 0xFF285C98u},
+    {'h', 0xFF90D8FFu},
+};
+
+constexpr std::string_view kPowerupIconRows[] = {
+    "................",
+    "......kkkk......",
+    ".....kggggk.....",
+    "....kgGGGGgk....",
+    "...kggWWWWggk...",
+    "..kggWWWWWWggk..",
+    "...kggWWWWggk...",
+    "....kgGGGGgk....",
+    ".....kggggk.....",
+    "......kkkk......",
+    "................",
+    "................",
+};
+constexpr std::pair<char, std::uint32_t> kPowerupIconPalette[] = {
+    {'k', 0xFF1E1404u},
+    {'g', 0xFFFFC828u},
+    {'G', 0xFFE68018u},
+    {'W', 0xFFFFFFB0u},
+};
+

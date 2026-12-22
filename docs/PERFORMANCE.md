@@ -80,3 +80,22 @@ Floor positions are now `start + i * step` instead of an accumulated sum. For th
 ## Candidate optimisations (only if profiling justifies them)
 
 Column-major or tiled framebuffer writes, cheaper shading, precomputed per-column ray directions.
+
+## Wall-column span kernel and Windows x64 measurements (2026-12-22)
+
+Added `wall_span` (`ge_wall_span_sse2`, `ge_wall_span_avx2`, and `ge::scalar::wall_span`) for vertical wall columns (`ty = int(tpos + i*step) & 63`) plus precomputed normalized column offsets `camera_x_` in `Renderer`.
+
+Measured on Windows x64 (`MinGW-w64 GCC 16.2.0` Release, `NASM 3.02`, `ge-bench --textured-only --width 640 --height 400 --frames 120 --warmup 20`):
+
+| Metric | Before `wall_span` | After `wall_span` + `camera_x_` |
+| --- | --- | --- |
+| `render textured` (auto/AVX2, 640x400) | 1.660 ms median | 1.430 ms median |
+| `wall_span` (400-px column, scalar) | — | 319.3 ns (1.00x) |
+| `wall_span` (400-px column, NASM SSE2) | — | 269.5 ns (1.18x) |
+| `wall_span` (400-px column, NASM AVX2) | — | 164.8 ns (1.94x) |
+| `floor_span` (640-px row, AVX2 vs scalar) | — | 610.0 ns vs 2403.4 ns (3.94x) |
+| `sprite_span` (640-px row, AVX2 vs scalar) | — | 283.3 ns vs 1316.1 ns (4.64x) |
+| `tint` (640x400 screen, AVX2 vs scalar) | — | 22.37 us vs 399.90 us (17.88x) |
+
+All three kernels (`Scalar`, `SSE2`, `AVX2`) produce bit-identical pixels (`results identical` in `ge-bench` and verified across lengths `0–70` and 4 unaligned offsets in `assembly_span_kernels`). Dynamic lighting (`PointLight`) runs only when `Renderer::set_lights` is given a non-empty span; when empty, zero extra work is executed.
+

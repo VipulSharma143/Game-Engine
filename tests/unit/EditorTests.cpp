@@ -61,6 +61,9 @@ bool same_level(const ge::Level& a, const ge::Level& b) {
     for (std::size_t i = 0; i < a.pickups.size(); ++i)
         if (a.pickups[i].kind != b.pickups[i].kind || a.pickups[i].position.x != b.pickups[i].position.x ||
             a.pickups[i].position.y != b.pickups[i].position.y) return false;
+    if (a.lights.size() != b.lights.size()) return false;
+    for (std::size_t i = 0; i < a.lights.size(); ++i)
+        if (a.lights[i].position.x != b.lights[i].position.x || a.lights[i].position.y != b.lights[i].position.y) return false;
     return a.name == b.name && std::fabs(a.spawn_angle - b.spawn_angle) < 1e-9 && a.waves_to_win == b.waves_to_win &&
            a.spawn.x == b.spawn.x && a.spawn.y == b.spawn.y && a.comments == b.comments &&
            a.theme == b.theme && same_points(a.target_spawns, b.target_spawns) && same_enemies(a.enemy_spawns, b.enemy_spawns);
@@ -125,7 +128,7 @@ TEST(serializing_rejects_levels_the_format_cannot_hold) {
     CHECK(broken([](ge::Level& l) { l.enemy_spawns.push_back({2.5, 2.5}); }));                // same cell as the player
     CHECK(broken([](ge::Level& l) { l.target_spawns.push_back({6.3, 6.5}); }));               // off a cell centre
     CHECK(broken([](ge::Level& l) { l.target_spawns.push_back({3.5, 3.5}); }));               // inside a wall (the 2-block)
-    CHECK(broken([](ge::Level& l) { l.map.set_cell(5, 5, 18); }));                            // no file character for id 18
+    CHECK(broken([](ge::Level& l) { l.map.set_cell(5, 5, 19); }));                            // no file character for id 19
     CHECK(broken([](ge::Level& l) { l.name = "two\nlines"; }));
     CHECK(broken([](ge::Level& l) { l.map = ge::GridMap(2, 2, {1, 1, 1, 1}); }));             // below 3x3
 }
@@ -158,17 +161,20 @@ TEST(editor_inserts_every_palette_item_and_selects_the_new_object) {
     CHECK(!editor.dirty());
     for (int i = 0; i < ge::LevelEditor::palette_size(); ++i) {
         editor.cycle_palette(i == 0 ? 0 : 1);
-        const int x = 1 + i % 14, y = 1 + (i / 14) * 4;  // open floor in the hall: rows 1 and 5
+        const int row_bucket = i / 14;
+        const int x = 1 + i % 14;
+        const int y = row_bucket == 0 ? 1 : (row_bucket == 1 ? 5 : 14);  // open floor rows in the 16x16 hall
         const ge::Status s = editor.insert(x, y);
         CHECK(s.ok);
         CHECK(editor.object_at(x, y) == editor.palette_current());
         CHECK(editor.has_selection() && editor.selected_x() == x && editor.selected_y() == y);
     }
     CHECK(editor.dirty());
-    CHECK_EQ(editor.level().enemy_spawns.size(), 4u);  // grunt, gunner, brute, skitter
+    CHECK_EQ(editor.level().enemy_spawns.size(), 5u);  // grunt, gunner, brute, skitter, boss
     CHECK_EQ(editor.level().enemy_spawns[1].kind, ge::EnemyKind::Gunner);  // row-major: the gunner is right of the grunt
     CHECK_EQ(editor.level().target_spawns.size(), 1u);
-    CHECK_EQ(editor.level().pickups.size(), 6u);       // health, ammo, key, shotgun, chaingun, launcher
+    CHECK_EQ(editor.level().pickups.size(), 8u);       // health, ammo, key, shotgun, chaingun, launcher, armor, powerup
+    CHECK_EQ(editor.level().lights.size(), 1u);
 }
 
 TEST(editor_removes_objects_from_the_level_data_not_just_the_picture) {

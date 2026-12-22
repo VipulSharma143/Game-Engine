@@ -208,7 +208,9 @@ TEST(use_opens_a_door_in_front_but_not_one_out_of_reach_or_a_plain_wall) {
     app->mutable_player().position = {0.9 + 1.0, 1.5};   // 1.1 cells from the door face: in reach
     app->fixed_update(pressed_use(), 1.0 / 60);
     CHECK_EQ(opened, 1);
-    CHECK(!app->level().map.is_solid(3, 1));
+    CHECK(app->level().map.is_solid(3, 1));              // sliding open smoothly
+    step(*app, 40);
+    CHECK(!app->level().map.is_solid(3, 1));             // now slid open
     ge::InputState walk;
     walk.forward = 1.0;
     step(*app, 90, walk);
@@ -218,6 +220,7 @@ TEST(use_opens_a_door_in_front_but_not_one_out_of_reach_or_a_plain_wall) {
     far_app->place_single_target({9.0, 2.5});
     far_app->mutable_player().position = {1.0, 1.5};     // 2.0 cells away: out of reach
     far_app->fixed_update(pressed_use(), 1.0 / 60);
+    step(*far_app, 40);
     CHECK(far_app->level().map.is_solid(3, 1));
 
     auto wall_app = make_app(kRoom);
@@ -244,6 +247,7 @@ TEST(locked_door_needs_a_key_which_is_consumed) {
     app->fixed_update(pressed_use(), 1.0 / 60);
     CHECK_EQ(opened, 1);
     CHECK_EQ(app->player_keys(), 0);
+    step(*app, 40);
     CHECK(!app->level().map.is_solid(3, 1));
 }
 
@@ -265,6 +269,7 @@ TEST(retry_closes_opened_doors_again) {
     auto app = make_app("###########\n#P.D..E...#\n#.........#\n###########\n");
     app->mutable_player().position = {2.0, 1.5};
     app->fixed_update(pressed_use(), 1.0 / 60);
+    step(*app, 40);
     CHECK(!app->level().map.is_solid(3, 1));
     app->mutable_player().health = 0;                        // force a restart through the real path
     ge::InputState confirm;
@@ -295,4 +300,85 @@ TEST(new_game_events_trigger_their_sounds) {
     CHECK(app->state() == game::GameState::GameOver);
     CHECK(count("hurt") >= 1u);
     CHECK_EQ(count("die"), 1u);
+}
+
+// ---- secrets, armor, overcharge, boss and campaign ------------------------------------------------------------
+TEST(secret_wall_slides_open_and_awards_bonus) {
+    auto app = make_app("###########\n#P.=......#\n#.........#\n###########\n");
+    app->place_single_target({9.0, 2.5});
+    CHECK_EQ(app->secrets_total(), 1);
+    CHECK_EQ(app->secrets_found(), 0);
+    int secret_events = 0;
+    app->events().subscribe<game::SecretFound>([&](const game::SecretFound&) { ++secret_events; });
+    app->mutable_player().position = {2.0, 1.5};
+    app->fixed_update(pressed_use(), 1.0 / 60);
+    CHECK_EQ(secret_events, 1);
+    CHECK_EQ(app->secrets_found(), 1);
+    CHECK_EQ(app->score(), 200);
+    step(*app, 40);
+    CHECK(!app->level().map.is_solid(3, 1));
+}
+
+TEST(armor_absorbs_half_damage_and_overcharge_doubles_weapon_damage) {
+    auto app = make_app(kRoom);
+    app->place_single_target({9.0, 2.5});
+    app->place_pickup(ge::PickupKind::Armor, app->player().position);
+    step(*app, 2);
+    CHECK_EQ(app->player_armor(), 50);
+
+    // Overcharge doubles pistol damage (34 -> 68), killing a 60-HP grunt in one shot instead of two.
+    app->place_pickup(ge::PickupKind::Powerup, app->player().position);
+    step(*app, 2);
+    CHECK(app->overcharge_remaining() > 10.0);
+    app->place_enemy({5.5, 1.5}, ge::EnemyKind::Grunt);
+    ge::InputState fire;
+    fire.fire = true;
+    app->fixed_update(fire, 1.0 / 60);
+    CHECK_EQ(app->enemies_killed(), 1u);
+
+    // Verify armor absorbs half of a melee hit (28 brute bite -> 14 armor, 14 health).
+    app->place_enemy({1.9, 1.5}, ge::EnemyKind::Brute);
+    step(*app, 5);
+    CHECK(app->player_armor() < 50);
+    CHECK(app->player_health() < 100);
+    CHECK_EQ(100 - app->player_health(), 50 - app->player_armor());
+}
+
+TEST(boss_fires_spread_bolts_and_campaign_advances_through_intermission) {
+    std::string error;
+    auto stage1 = ge::parse_level_text("name: S1\nwaves: 1\nmap:\n#######\n#P....#\n#######\n", error);
+    auto stage2 = ge::parse_level_text("name: S2\nwaves: 1\nmap:\n#########\n#.......#\n#P....Z.#\n#.......#\n#########\n", error);
+    CHECK(stage1 && stage2);
+    if (!stage1 || !stage2) return;
+
+    game::GameApplication app(std::vector<ge::Level>{*stage1, *stage2});
+    ge::EngineConfig cfg;
+    CHECK(app.initialize(cfg).ok);
+    CHECK_EQ(app.stage_count(), 2);
+    CHECK_EQ(app.stage_index(), 0);
+    app.place_pickup(ge::PickupKind::Armor, app.player().position);
+    app.place_single_target({4.5, 1.5});
+
+    ge::InputState fire;
+    fire.fire = true;
+    step(app, 60, fire);  // 3 pistol shots destroy the 100-HP target
+    CHECK(app.state() == game::GameState::Intermission);
+    const int saved_armor = app.player_armor();
+    CHECK_EQ(saved_armor, 50);
+
+    ge::InputState confirm;
+    confirm.confirm = true;
+    app.fixed_update(confirm, 1.0 / 60);
+    CHECK(app.state() == game::GameState::Playing);
+    CHECK_EQ(app.stage_index(), 1);
+    CHECK_EQ(app.player_armor(), saved_armor);
+    CHECK_EQ(app.enemy_count(), 1u);
+    CHECK(app.enemy_kind(0) == ge::EnemyKind::Boss);
+
+    // Let the boss wake up and fire a 3-bolt spread volley (checked while bolts are mid-flight).
+    int bolts_seen = 0;
+    app.events().subscribe<game::EnemyShot>([&](const game::EnemyShot&) { ++bolts_seen; });
+    step(app, 10);
+    CHECK(bolts_seen >= 3);
+    CHECK(app.projectile_count() >= 3u);
 }

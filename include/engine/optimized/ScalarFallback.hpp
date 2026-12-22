@@ -110,6 +110,19 @@ inline void floor_span(std::uint32_t* dst, std::size_t count, const std::uint32_
     }
 }
 
+// ---- wall column --------------------------------------------------------------------------------
+// One screen column of a wall: pixel i samples texel column (tx & 63) at row int(tpos + i * step) & 63.
+inline void wall_span(std::uint32_t* dst, std::size_t count, const std::uint32_t* texels, double tpos, double step,
+                      std::uint32_t tx) noexcept {
+    const std::uint32_t col = tx & 63u;
+    double di = 0.0;
+    for (std::size_t i = 0; i < count; ++i, di += 1.0) {
+        const double v = tpos + di * step;
+        const std::uint32_t ty = static_cast<std::uint32_t>(static_cast<int>(v)) & 63u;
+        dst[i] = texels[(ty << 6) | col];
+    }
+}
+
 // ---- sprite pixels ------------------------------------------------------------------------------
 // Shades one texel: per colour channel c, v = min(255, (c * light) >> 8), then v += ((255 - v) * flash) >> 8.
 // `light` is 8.8 fixed point in [0, 1023] (256 = unchanged), `flash` in [0, 256] (256 = white). The result is opaque.

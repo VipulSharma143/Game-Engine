@@ -8,9 +8,11 @@
 #include "engine/core/Application.hpp"
 #include "engine/core/EventBus.hpp"
 #include "engine/physics/Collision.hpp"
+#include "engine/renderer/Lighting.hpp"
 #include "engine/renderer/Particles.hpp"
 #include "engine/renderer/Renderer.hpp"
 #include "engine/renderer/SpriteRenderer.hpp"
+#include "engine/world/Doors.hpp"
 #include "engine/world/MotionBatch.hpp"
 #include "engine/world/World.hpp"
 #include "engine/world/WorldSystem.hpp"
@@ -28,6 +30,7 @@ namespace game {
 class GameApplication final : public ge::Application {
 public:
     explicit GameApplication(ge::Level level);
+    explicit GameApplication(std::vector<ge::Level> campaign);
     GameApplication(const GameApplication&) = delete;             // the renderer points at textures_
     GameApplication& operator=(const GameApplication&) = delete;
 
@@ -74,7 +77,13 @@ public:
     EnemyState enemy_state(std::size_t i) const;
     unsigned enemies_killed() const noexcept { return enemy_kills_; }
     int player_health() const noexcept { return player_.health; }
+    int player_armor() const noexcept { return player_.armor; }
+    double overcharge_remaining() const noexcept { return player_.overcharge_timer; }
     int player_keys() const noexcept { return player_.keys; }
+    int secrets_found() const noexcept { return secrets_found_; }
+    int secrets_total() const noexcept { return secrets_total_; }
+    int stage_index() const noexcept { return static_cast<int>(campaign_index_); }
+    int stage_count() const noexcept { return static_cast<int>(campaign_.size()); }
 
     // Picking up a weapon: owning it, its starting ammo (or a top-up if already owned), and switching to it.
     void give_weapon(WeaponId id);
@@ -87,8 +96,15 @@ public:
     void place_pickup(ge::PickupKind kind, ge::Vec2 position);
 
 private:
+    std::vector<ge::Level> campaign_;
+    std::size_t campaign_index_ = 0;
     ge::Level level_;
     ge::Level initial_level_;          // pristine copy: restart() restores doors and pickups from it
+    ge::DoorSystem doors_;
+    std::vector<ge::PointLight> lights_;
+    int secrets_found_ = 0;
+    int secrets_total_ = 0;
+    bool use_textures_ = false;
     Player player_;
     ge::TextureSet textures_;
     ge::Renderer renderer_;
@@ -156,6 +172,7 @@ private:
     void effect_blood(ge::Vec2 where, int count);
     void kill_target(std::size_t index);
     void set_state(GameState next);
+    void enter_stage(std::size_t index, bool preserve_player);
     void update_playing(const ge::InputState& input, double dt);
     void add_feed(std::string text);
     void subscribe_feed();

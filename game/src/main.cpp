@@ -41,6 +41,7 @@ int main(int argc, char** argv) {
     ge::EngineConfig config;
     config.max_frames = 300;
     config.deterministic = true;
+    config.window_title = "FunkShot";
 
     // Precedence: built-in defaults < settings file < command line.
     {
@@ -95,7 +96,9 @@ int main(int argc, char** argv) {
         for (const std::string& n : resources->list_levels()) std::printf("%s\n", n.c_str());
         return 0;
     }
+    const bool campaign_flag = config.campaign;
     ge::Level level = ge::test_level();
+    std::vector<ge::Level> campaign;
     if (!config.level.empty()) {
         std::string error;
         std::optional<ge::Level> loaded;
@@ -106,10 +109,12 @@ int main(int argc, char** argv) {
             return 1;
         }
         level = std::move(*loaded);
-    } else if (resources && config.mode != ge::RunMode::Headless && ge::window_platform_compiled() && ge::display_available()) {
-        // Playing in a window with no --level: start the showcase level when the assets are installed.
-        std::string ignored;
-        if (auto bunker = resources->load_level("bunker", ignored)) level = std::move(*bunker);
+    } else if (resources && (campaign_flag || (config.mode != ge::RunMode::Headless && ge::window_platform_compiled() && ge::display_available()))) {
+        for (const char* stage : {"bunker", "foundry", "crossfire", "catacombs", "citadel"}) {
+            std::string ignored;
+            if (auto loaded = resources->load_level(stage, ignored)) campaign.push_back(std::move(*loaded));
+        }
+        if (!campaign.empty()) level = campaign[0];
     }
 
     // ---- choose window or headless -------------------------------------------------------
@@ -154,7 +159,8 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    game::GameApplication app(std::move(level));
+    game::GameApplication app = campaign.size() > 1 ? game::GameApplication(std::move(campaign))
+                                                   : game::GameApplication(std::move(level));
 
     // ---- audio -----------------------------------------------------------------------------------
     // The mixer is always the same code; a window plays it through SDL, headless can render it to a WAV.

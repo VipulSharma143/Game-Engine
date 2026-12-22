@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(SORTED VERSION 0.4.0 DESCRIPTION "SORTED: a small C++20/NASM raycasting game engine" LANGUAGES CXX)
+project(SORTED VERSION 0.5.0 DESCRIPTION "SORTED: a small C++20/NASM raycasting game engine" LANGUAGES CXX)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
@@ -58,6 +58,7 @@ add_library(ge_engine STATIC
   engine/platform/ScriptedInput.cpp
   engine/renderer/Camera.cpp
   engine/renderer/Framebuffer.cpp
+  engine/renderer/Lighting.cpp
   engine/renderer/Raycaster.cpp
   engine/renderer/Renderer.cpp
   engine/renderer/SpriteRenderer.cpp
@@ -65,6 +66,7 @@ add_library(ge_engine STATIC
   engine/renderer/SpriteImage.cpp
   engine/renderer/Texture.cpp
   engine/renderer/TextRenderer.cpp
+  engine/world/Doors.cpp
   engine/world/MotionBatch.cpp
   engine/world/LevelEditor.cpp
   engine/world/LevelLoader.cpp

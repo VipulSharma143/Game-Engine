@@ -19,11 +19,33 @@ constexpr int kPointsPerWaveBonus = 250;
 constexpr double kBetweenWaves = 2.0;
 constexpr double kFeedSeconds = 2.5;
 constexpr std::size_t kMaxFeed = 4;
+
+int count_secrets(const ge::GridMap& map) noexcept {
+    int count = 0;
+    for (int y = 0; y < map.height(); ++y)
+        for (int x = 0; x < map.width(); ++x)
+            if (map.cell(x, y) == ge::kSecretWallId) ++count;
+    return count;
+}
 }  // namespace
 
-GameApplication::GameApplication(ge::Level level) : level_(std::move(level)), initial_level_(level_) {
+GameApplication::GameApplication(ge::Level level)
+    : campaign_{std::move(level)}, level_(campaign_[0]), initial_level_(level_) {
     player_.position = level_.spawn;
     player_.angle = level_.spawn_angle;
+    secrets_total_ = count_secrets(level_.map);
+    reset_weapons();
+    subscribe_feed();
+}
+
+GameApplication::GameApplication(std::vector<ge::Level> campaign) {
+    if (campaign.empty()) campaign.push_back(ge::test_level());
+    campaign_ = std::move(campaign);
+    level_ = campaign_[0];
+    initial_level_ = level_;
+    player_.position = level_.spawn;
+    player_.angle = level_.spawn_angle;
+    secrets_total_ = count_secrets(level_.map);
     reset_weapons();
     subscribe_feed();
 }
@@ -50,7 +72,8 @@ ge::Status GameApplication::initialize(const ge::EngineConfig& config) {
         return ge::Status::failure("player spawn is inside a wall");
     fov_degrees_ = config.fov_degrees;
     player_.mouse_sensitivity = config.mouse_sensitivity;
-    if (config.textured) {
+    use_textures_ = config.textured;
+    if (use_textures_) {
         textures_ = ge::TextureSet::make_procedural(level_.theme);
         renderer_.set_textures(&textures_);
     }
@@ -68,31 +91,52 @@ void GameApplication::set_state(GameState next) {
     events_.publish(StateChanged{from, next});
 }
 
-void GameApplication::restart() {
+void GameApplication::enter_stage(std::size_t index, bool preserve_player) {
     while (!targets_.empty()) kill_target(targets_.size() - 1);
     while (!enemies_.empty()) kill_enemy(enemies_.size() - 1);
     while (!pickups_.empty()) remove_pickup(pickups_.size() - 1);
-    level_ = initial_level_;  // closed doors again
+    campaign_index_ = index;
+    initial_level_ = campaign_[campaign_index_];
+    level_ = initial_level_;
+    doors_.clear();
     ++map_version_;
     const double sensitivity = player_.mouse_sensitivity;
-    player_ = Player{};
-    player_.mouse_sensitivity = sensitivity;
+    if (preserve_player) {
+        const int keep_health = std::max(player_.health, 50);
+        const int keep_armor = player_.armor;
+        player_ = Player{};
+        player_.mouse_sensitivity = sensitivity;
+        player_.health = keep_health;
+        player_.armor = keep_armor;
+        for (Weapon& w : weapons_) w.reload_left = 0.0;
+    } else {
+        player_ = Player{};
+        player_.mouse_sensitivity = sensitivity;
+        reset_weapons();
+        score_ = 0;
+        shots_ = hits_ = kills_ = 0;
+        enemy_kills_ = 0;
+    }
     player_.position = level_.spawn;
     player_.angle = level_.spawn_angle;
+    secrets_found_ = 0;
+    secrets_total_ = count_secrets(level_.map);
     hurt_flash_ = alert_timer_ = 0.0;
-    enemy_kills_ = 0;
-    spawn_level_content();
-    reset_weapons();
     projectiles_.clear();
     particles_.clear();
     spread_state_ = 0x9E3779B9u;
     blast_flash_ = 0.0;
-    score_ = 0;
-    shots_ = hits_ = kills_ = 0;
     hit_marker_ = 0.0;
     feed_.clear();
+    if (use_textures_) {
+        textures_ = ge::TextureSet::make_procedural(level_.theme);
+        renderer_.set_textures(&textures_);
+    }
+    spawn_level_content();
     start_wave(1);
 }
+
+void GameApplication::restart() { enter_stage(0, false); }
 
 void GameApplication::start_wave(int wave) {
     wave_ = wave;
@@ -233,6 +277,7 @@ bool GameApplication::damage_thing(std::size_t combined, int damage, ge::Vec2 wh
             events_.publish(EnemyKilled{where, points});
             // Drops: gunners carry ammo, brutes carry health, and every third kill drops health.
             if (kind == ge::EnemyKind::Gunner) place_pickup(ge::PickupKind::Ammo, where);
+            else if (kind == ge::EnemyKind::Boss) place_pickup(ge::PickupKind::Powerup, where);
             else if (kind == ge::EnemyKind::Brute || enemy_kills_ % 3 == 0) place_pickup(ge::PickupKind::Health, where);
         }
         return killed;
@@ -257,6 +302,7 @@ bool GameApplication::damage_thing(std::size_t combined, int damage, ge::Vec2 wh
 
 void GameApplication::fire_weapon() {
     const WeaponDef& def = weapon_def(weapon_id());
+    const int dmg_mult = player_.overcharge_timer > 0.0 ? 2 : 1;
     ++shots_;
     alert_timer_ = 0.6;  // gunfire wakes idle enemies
     events_.publish(ShotFired{weapon().ammo, current_weapon_});
@@ -267,7 +313,7 @@ void GameApplication::fire_weapon() {
         rocket.kind = ProjectileKind::Rocket;
         rocket.position = {player_.position.x + dir.x * 0.4, player_.position.y + dir.y * 0.4};
         rocket.velocity = {dir.x * def.projectile_speed, dir.y * def.projectile_speed};
-        rocket.damage = def.damage;
+        rocket.damage = def.damage * dmg_mult;
         rocket.radius = 0.15;
         rocket.life = 3.0;
         projectiles_.push_back(rocket);
@@ -290,7 +336,7 @@ void GameApplication::fire_weapon() {
         any_hit = true;
         double scale = 1.0;
         if (def.falloff_range > 0.0) scale = 1.0 + (def.falloff_min - 1.0) * std::min(1.0, r.distance / def.falloff_range);
-        const int damage = std::max(1, static_cast<int>(std::lround(def.damage * scale)));
+        const int damage = std::max(1, static_cast<int>(std::lround(def.damage * scale)) * dmg_mult);
         damage_thing(static_cast<std::size_t>(r.target), damage, shot_scratch_[static_cast<std::size_t>(r.target)].position);
     }
     if (any_hit) {
@@ -400,11 +446,11 @@ void GameApplication::update_projectiles(double dt) {
 }
 
 ge::EnemyKind GameApplication::enemy_kind(std::size_t i) const {
-    return const_cast<ge::EntityWorld&>(entities_).get<Enemy>(enemies_.at(i))->kind;
+    return entities_.get<Enemy>(enemies_.at(i))->kind;
 }
 
 int GameApplication::enemy_health(std::size_t i) const {
-    return const_cast<ge::EntityWorld&>(entities_).get<ge::Health>(enemies_.at(i))->current;
+    return entities_.get<ge::Health>(enemies_.at(i))->current;
 }
 
 bool GameApplication::select_weapon(WeaponId id) {
@@ -480,6 +526,13 @@ void GameApplication::fixed_update(const ge::InputState& input, double dt) {
             if (input.menu_quit) set_state(GameState::Quit);
             else if (input.pause || input.confirm) set_state(GameState::Playing);
             break;
+        case GameState::Intermission:
+            if (input.menu_quit) set_state(GameState::Quit);
+            else if (input.confirm && campaign_index_ + 1 < campaign_.size()) {
+                enter_stage(campaign_index_ + 1, true);
+                set_state(GameState::Playing);
+            }
+            break;
         case GameState::Victory:
         case GameState::GameOver:
             if (input.menu_quit) set_state(GameState::Quit);
@@ -495,11 +548,14 @@ void GameApplication::update_playing(const ge::InputState& input, double dt) {
     update_player(player_, input, level_.map, dt);
     player_velocity_ = dt > 0.0 ? ge::Vec2{(player_.position.x - before.x) / dt, (player_.position.y - before.y) / dt} : ge::Vec2{};
     if (input.use) try_use_door();
+    if (doors_.step(level_.map, dt)) ++map_version_;
 
+    player_.overcharge_timer = std::max(0.0, player_.overcharge_timer - dt);
+    const double weapon_dt = player_.overcharge_timer > 0.0 ? dt * 1.5 : dt;
     handle_weapon_input(input);
     Weapon& in_hand = weapons_[static_cast<std::size_t>(current_weapon_)];
     const bool was_reloading = in_hand.reloading();
-    if (weapon_step(in_hand, input.fire, input.reload, dt)) fire_weapon();
+    if (weapon_step(in_hand, input.fire, input.reload, weapon_dt)) fire_weapon();
     if (!was_reloading && weapons_[static_cast<std::size_t>(current_weapon_)].reloading()) events_.publish(ReloadStarted{});
     hit_marker_ = std::max(0.0, hit_marker_ - dt);
     hurt_flash_ = std::max(0.0, hurt_flash_ - dt * 2.5);
@@ -526,8 +582,13 @@ void GameApplication::update_playing(const ge::InputState& input, double dt) {
             score_ += kPointsPerWaveBonus;
             events_.publish(WaveCleared{wave_, kPointsPerWaveBonus});
             if (wave_ >= level_.waves_to_win) {
-                events_.publish(GameWon{score_, shots_, hits_});
-                set_state(GameState::Victory);
+                if (campaign_index_ + 1 < campaign_.size()) {
+                    events_.publish(StageCleared{static_cast<int>(campaign_index_ + 1), static_cast<int>(campaign_.size()), score_});
+                    set_state(GameState::Intermission);
+                } else {
+                    events_.publish(GameWon{score_, shots_, hits_});
+                    set_state(GameState::Victory);
+                }
             }
         } else {
             wave_timer_ -= dt;
@@ -538,6 +599,24 @@ void GameApplication::update_playing(const ge::InputState& input, double dt) {
 
 void GameApplication::render(ge::Framebuffer& target) {
     const ge::Camera cam = camera_for(player_, fov_degrees_);
+    lights_.clear();
+    for (const ge::LightSpawn& l : level_.lights)
+        lights_.push_back({l.position, 4.8, 0.85, 0xFFFFB860u, l.position.x * 1.7 + l.position.y, 0.22});
+    for (const Projectile& p : projectiles_)
+        lights_.push_back({p.position, p.kind == ProjectileKind::Rocket ? 4.2 : 2.6, 0.85,
+                           p.kind == ProjectileKind::Rocket ? 0xFFFF9A40u : 0xFFFF50E0u, 0.0, 0.0});
+    if (weapon().flash > 0.15)
+        lights_.push_back({player_.position, 4.2, weapon().flash * 0.85, 0xFFFFD080u, 0.0, 0.0});
+    if (player_.overcharge_timer > 0.0)
+        lights_.push_back({player_.position, 3.6, 0.55, 0xFF60E0FFu, anim_time_, 0.15});
+    for (ge::Entity e : enemies_) {
+        const auto* en = entities_.get<Enemy>(e);
+        if (en && en->kind == ge::EnemyKind::Boss) {
+            const auto* t = entities_.get<ge::Transform>(e);
+            if (t) lights_.push_back({t->position, 4.0, 0.75, 0xFFFF4040u, anim_time_, 0.15});
+        }
+    }
+    renderer_.set_lights(lights_, anim_time_);
     renderer_.render(level_.map, cam, target);
 
     sprites_.clear();
@@ -620,7 +699,14 @@ void GameApplication::render(ge::Framebuffer& target) {
     hud.level_name = level_.name.c_str();
     hud.health = player_.health;
     hud.max_health = player_.max_health;
+    hud.armor = player_.armor;
+    hud.max_armor = player_.max_armor;
+    hud.overcharge_seconds = player_.overcharge_timer;
     hud.keys = player_.keys;
+    hud.stage = static_cast<int>(campaign_index_ + 1);
+    hud.stage_count = static_cast<int>(campaign_.size());
+    hud.secrets_found = secrets_found_;
+    hud.secrets_total = secrets_total_;
     hud.targets_left = static_cast<int>(targets_.size() + enemies_.size());
     for (const FeedMessage& m : feed_) hud.feed.push_back(m.text);
 
@@ -630,6 +716,11 @@ void GameApplication::render(ge::Framebuffer& target) {
     switch (state_) {
         case GameState::Menu: draw_menu_screen(target, hud); break;
         case GameState::Paused: draw_pause_screen(target); break;
+        case GameState::Intermission:
+            hud.shots = shots_;
+            hud.hits = hits_;
+            draw_intermission_screen(target, hud);
+            break;
         case GameState::GameOver:
             draw_gameover_screen(target, hud);
             break;

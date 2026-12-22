@@ -15,16 +15,17 @@ constexpr std::uint32_t kCeiling = pack_rgb(40, 44, 64);
 constexpr std::uint32_t kFloor = pack_rgb(70, 70, 70);
 
 struct Rgb { unsigned r, g, b; };
-constexpr Rgb kWallColors[18] = {
+constexpr Rgb kWallColors[19] = {
     {255, 0, 255},                  // 0 unused (empty cell)
     {200, 60, 60},  {60, 190, 60},  {70, 90, 220},  {210, 190, 60}, {60, 190, 190},
     {190, 70, 190}, {230, 230, 230}, {230, 140, 50}, {140, 90, 50},
     {120, 80, 40},  {170, 40, 40},  // 10 door, 11 locked door
     {50, 150, 120}, {220, 190, 30}, {100, 130, 80}, {150, 85, 50}, {220, 80, 20}, {130, 200, 240},  // 12-17
+    {200, 60, 60},                  // 18 secret wall
 };
 
 std::uint32_t shade_wall(std::uint8_t id, bool y_side, double distance) noexcept {
-    const Rgb base = kWallColors[id < 18 ? id : 0];
+    const Rgb base = kWallColors[id < 19 ? id : 0];
     double light = 1.0 / (1.0 + distance * distance * 0.02);
     if (y_side) light *= 0.7;
     light = clamp(light, 0.08, 1.0);
@@ -48,13 +49,16 @@ void Renderer::render_flat(const GridMap& map, const Camera& camera, Framebuffer
     const int w = target.width();
     const int h = target.height();
     if (w <= 0 || h <= 0) return;
-    if (depth_.size() != static_cast<std::size_t>(w)) depth_.assign(static_cast<std::size_t>(w), 0.0);
+    if (depth_.size() != static_cast<std::size_t>(w)) {
+        depth_.assign(static_cast<std::size_t>(w), 0.0);
+        camera_x_.resize(static_cast<std::size_t>(w));
+        for (int x = 0; x < w; ++x) camera_x_[static_cast<std::size_t>(x)] = 2.0 * (x + 0.5) / w - 1.0;
+    }
 
     constexpr double kNoHit = std::numeric_limits<double>::infinity();
     const int half = h / 2;
     for (int x = 0; x < w; ++x) {
-        const double camera_x = 2.0 * (x + 0.5) / w - 1.0;
-        const Vec2 ray = camera.direction + camera.plane * camera_x;
+        const Vec2 ray = camera.direction + camera.plane * camera_x_[static_cast<std::size_t>(x)];
         const RayHit hit = cast_ray(map, camera.position, ray);
         if (!hit.hit) {
             depth_[static_cast<std::size_t>(x)] = kNoHit;
@@ -95,7 +99,11 @@ void Renderer::render_textured(const GridMap& map, const Camera& camera, Framebu
     const int w = target.width();
     const int h = target.height();
     if (w <= 0 || h <= 0) return;
-    if (depth_.size() != static_cast<std::size_t>(w)) depth_.assign(static_cast<std::size_t>(w), 0.0);
+    if (depth_.size() != static_cast<std::size_t>(w)) {
+        depth_.assign(static_cast<std::size_t>(w), 0.0);
+        camera_x_.resize(static_cast<std::size_t>(w));
+        for (int x = 0; x < w; ++x) camera_x_[static_cast<std::size_t>(x)] = 2.0 * (x + 0.5) / w - 1.0;
+    }
 
     const TextureSet& tex = *textures_;
     const int half = h / 2;
@@ -121,13 +129,46 @@ void Renderer::render_textured(const GridMap& map, const Camera& camera, Framebu
                                                         is_floor ? 1u : 0u);
         opt::floor_span(row, static_cast<std::size_t>(w), params);
         opt::fog_blend(row, row, static_cast<std::size_t>(w), static_cast<std::uint32_t>(light), kFogColor);
+        if (!lights_.empty()) {
+            const double s2 = sx * sx + sy * sy;
+            if (s2 > 1e-12) {
+                for (const PointLight& l : lights_) {
+                    if (l.radius <= 0.0 || l.intensity <= 0.0) continue;
+                    const double dx = l.position.x - fx;
+                    const double dy = l.position.y - fy;
+                    const double tc = (dx * sx + dy * sy) / s2;
+                    const double perp2 = dx * dx + dy * dy - tc * tc * s2;
+                    const double r2 = l.radius * l.radius;
+                    if (perp2 >= r2) continue;
+                    const double half_span = std::sqrt((r2 - perp2) / s2);
+                    const int x0 = std::max(0, static_cast<int>(std::floor(tc - half_span)));
+                    const int x1 = std::min(w, static_cast<int>(std::ceil(tc + half_span)));
+                    const double strength = light_strength_at(l, light_time_);
+                    const double lr = static_cast<double>(red_of(l.color)) * strength;
+                    const double lg = static_cast<double>(green_of(l.color)) * strength;
+                    const double lb = static_cast<double>(blue_of(l.color)) * strength;
+                    for (int x = x0; x < x1; ++x) {
+                        const double px_x = fx + static_cast<double>(x) * sx - l.position.x;
+                        const double px_y = fy + static_cast<double>(x) * sy - l.position.y;
+                        const double d2 = px_x * px_x + px_y * px_y;
+                        if (d2 >= r2) continue;
+                        const double t = 1.0 - std::sqrt(d2) / l.radius;
+                        const double k = t * t;
+                        const std::uint32_t c = row[static_cast<std::size_t>(x)];
+                        const unsigned r = std::min(255u, red_of(c) + static_cast<unsigned>(lr * k));
+                        const unsigned g = std::min(255u, green_of(c) + static_cast<unsigned>(lg * k));
+                        const unsigned b = std::min(255u, blue_of(c) + static_cast<unsigned>(lb * k));
+                        row[static_cast<std::size_t>(x)] = pack_rgb(r, g, b);
+                    }
+                }
+            }
+        }
     }
 
     // ---- walls, drawn over the floor and ceiling --------------------------------------------
     constexpr double kNoHit = std::numeric_limits<double>::infinity();
     for (int x = 0; x < w; ++x) {
-        const double camera_x = 2.0 * (x + 0.5) / w - 1.0;
-        const Vec2 ray = camera.direction + camera.plane * camera_x;
+        const Vec2 ray = camera.direction + camera.plane * camera_x_[static_cast<std::size_t>(x)];
         const RayHit hit = cast_ray(map, camera.position, ray);
         if (!hit.hit) {
             depth_[static_cast<std::size_t>(x)] = kNoHit;
@@ -144,12 +185,20 @@ void Renderer::render_textured(const GridMap& map, const Camera& camera, Framebu
         const int tx = static_cast<int>(wall_texture_u(camera.position, ray, hit) * Texture::kSize);
         const int light = light_for(dist, hit.y_side ? 0.75 : 1.0);
         const double step = Texture::kSize / line_height;
-        double tpos = (y0 + 0.5 - top_f) * step;
+        const double tpos = (y0 + 0.5 - top_f) * step;
         const int n = y1 - y0;
         if (n <= 0) continue;
         column_.resize(static_cast<std::size_t>(n));
-        for (int i = 0; i < n; ++i, tpos += step) column_[static_cast<std::size_t>(i)] = t.at(tx, static_cast<int>(tpos));
+        opt::wall_span(column_.data(), static_cast<std::size_t>(n),
+                       opt::make_wall_span_params(t.pixels().data(), tpos, step, static_cast<std::uint32_t>(tx)));
         opt::fog_blend(column_.data(), column_.data(), static_cast<std::size_t>(n), static_cast<std::uint32_t>(light), kFogColor);
+        if (!lights_.empty()) {
+            const Vec2 hit_pos = camera.position + ray * dist;
+            unsigned ar = 0, ag = 0, ab = 0;
+            evaluate_lights(hit_pos, lights_, light_time_, ar, ag, ab);
+            if ((ar | ag | ab) != 0u)
+                opt::tint(column_.data(), static_cast<std::size_t>(n), opt::make_tint_params(256, 256, 256, ar, ag, ab));
+        }
         if (hit.cell_x == highlight_x_ && hit.cell_y == highlight_y_)
             for (int i = 0; i < n; ++i) column_[static_cast<std::size_t>(i)] = highlight_pixel(column_[static_cast<std::size_t>(i)]);
         for (int i = 0; i < n; ++i)

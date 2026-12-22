@@ -87,8 +87,8 @@ A complete first program is installed as `share/sorted/examples/hello-sorted/`. 
 
 ## What works
 
-- SDL3 window with keyboard/mouse input, menus and pause; textured raycaster with distance fog and level themes; four enemy kinds (pixel-art sprites, one shoots back), four weapons, projectiles with blast damage, particle effects, pickups, doors, waves; seven text-file levels; synthesised sound; headless mode with scripted input (PPM, ASCII, WAV output).
-- NASM x86-64 routines for System V and Windows x64 with bit-identical C++ fallbacks (fog kernels SSE2/AVX2). They are at performance parity or a modest speed-up; see [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+- SDL3 window with keyboard/mouse input, menus, intermission, and pause; textured raycaster with distance fog, dynamic `PointLight` illumination, recessed sliding doors, and level themes; five enemy kinds (including the Overlord boss), four weapons, projectiles with blast damage, particle effects, pickups (health, ammo, keys, weapons, armor, overcharge), secret push-walls, waves, and campaign progression; eight text-file levels; synthesised sound; headless mode with scripted input (PPM, ASCII, WAV output).
+- NASM x86-64 routines for System V and Windows x64 with bit-identical C++ fallbacks (`fog_blend`, `floor_span`, `wall_span`, `sprite_span`, `tint` in SSE2/AVX2). See [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 - 20 CTest entries (unit, platform, assembly equivalence, integration), plus a separate benchmark tool.
 
 ## Not implemented
@@ -144,6 +144,7 @@ walls (they find routes through mazes and wait behind closed doors). Four kinds:
 | Gunner (`G`) | 50 | keeps 3.5-8.5 cells away, sidesteps, shoots a slow bolt for 12 that you can dodge, backs off if you close in | 220 | ammo |
 | Brute (`B`) | 170 | slow, huge, bites for 28 | 400 | health |
 | Skitter (`F`) | 24 | very fast, bites for 5, one pistol shot | 90 | |
+| Overlord (`Z`) | 650 | boss: glowing aura, 3-bolt spread volley (14 each) + 35-dmg slam | 1500 | overcharge |
 
 **Weapons** (keys `1`-`4`, or the mouse wheel to cycle the ones you own; you start with the pistol):
 
@@ -155,22 +156,16 @@ walls (they find routes through mazes and wait behind closed doors). Four kinds:
 | 4 | Rocket launcher | a rocket you can see fly, explodes on contact or a wall with a 2.2-cell blast that fades with distance and is blocked by walls; 1 loaded + 5 spare, max 15 spare |
 
 Walk over a weapon item (`S` shotgun, `C` chaingun, `R` launcher) to take it and switch to it; picking up one you own adds
-ammo. Yellow ammo packs top up every weapon you own. Gunfire has sparks, enemies burst, rockets leave fire and smoke and
-flash the screen if you are close.
+ammo. Yellow ammo packs top up every weapon you own. Armor (`U`, +50 up to 100) absorbs 50% of incoming damage, and
+Overcharge (`Q`) grants 12 seconds of 2x weapon damage and 1.5x fire/reload speed. Press `E` facing doors (`D`, `L`) or
+secret push-walls (`=`, +200 bonus) to slide them open smoothly. See [docs/GAMEPLAY.md](docs/GAMEPLAY.md).
 
-You have 100 health; at 0 you get a "YOU DIED" screen and Enter retries the level from scratch. Diamonds are items: green
-health (+25, left alone if you are at full health), yellow ammo, blue key (opens one locked steel door). A wave is cleared
-when all targets **and** all enemies are gone; clear the level's number of waves to win. Wave N brings the first N enemies of
-the level in file order (top row first), so levels put easy enemies at the top and hard ones lower.
-
-`./start-all.sh` opens the `bunker` level by default (six rooms, doors, a locked vault, the key in the south-east room).
-Try the new ones with `--level foundry` (furnace hall: grunts, gunners, a brute, a shotgun and a key-locked vault with a
-chaingun), `--level crossfire` (open lab: skitters then gunners crossing fire, chaingun and rocket launcher) and
-`--level catacombs` (a mossy maze of skitters and brutes with a shotgun and a launcher). `--list-levels` lists all seven.
+`./start-all.sh` in window mode launches the multi-stage **Campaign** (`bunker` → `foundry` → `crossfire` → `catacombs` → `citadel`),
+carrying health, armor, weapons, ammo, and score across **Stage Clear** intermissions (`--campaign` enables it explicitly; `--level NAME` plays a single level). `--list-levels` lists all eight levels.
 
 ## Levels, settings and key bindings
 
-- **Levels** are plain text files in `assets/levels/` (`hall`, `arena`, `maze`, `bunker`, `foundry`, `crossfire` and `catacombs` ship with the repo).
+- **Levels** are plain text files in `assets/levels/` (`hall`, `arena`, `maze`, `bunker`, `foundry`, `crossfire`, `catacombs`, and `citadel` ship with the repo). See [docs/LEVEL_FORMAT.md](docs/LEVEL_FORMAT.md) for the full specification.
   `./start-all.sh -- --level arena` plays one, `--list-levels` lists them, and `--level path/to/file.txt` loads any file.
   Format: optional `;` comment lines, `name:`, `angle:` (degrees), `waves:`, `theme:` (`default`, `foundry`, `cavern` or `lab`: the floor and
   ceiling) lines, then `map:` followed by rows. `1`-`9` and `a`-`f` are wall textures (`a` circuit board, `b` hazard stripes,

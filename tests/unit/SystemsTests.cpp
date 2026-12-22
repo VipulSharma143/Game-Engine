@@ -62,7 +62,7 @@ std::vector<bool> flood(const ge::GridMap& m, ge::Vec2 start, bool locked_open =
     auto passable = [&](int x, int y) {
         if (!m.is_solid(x, y)) return true;
         const std::uint8_t id = m.cell(x, y);
-        return id == ge::kDoorId || (locked_open && id == ge::kLockedDoorId);
+        return id == ge::kDoorId || id == ge::kSecretWallId || (locked_open && id == ge::kLockedDoorId);
     };
     while (!q.empty()) {
         auto [x, y] = q.front();
@@ -111,7 +111,7 @@ TEST(level_text_errors_are_specific) {
     CHECK(contains(load_error("angle: east\nmap:\n###\n#P#\n###\n"), "angle must be a number"));
     CHECK(contains(load_error("waves: 0\nmap:\n###\n#P#\n###\n"), "waves"));
     CHECK(contains(load_error("just some text\n"), "expected"));
-    CHECK(contains(load_error("map:\n###\n#P#\n#Z#\n###\n"), "unknown map character"));
+    CHECK(contains(load_error("map:\n###\n#P#\n#?#\n###\n"), "unknown map character"));
     std::string huge = "map:\n" + std::string(129, '#') + "\n#P" + std::string(127, '.') + "#\n" + std::string(129, '#') + "\n";
     CHECK(contains(load_error(huge), "larger than"));
 }

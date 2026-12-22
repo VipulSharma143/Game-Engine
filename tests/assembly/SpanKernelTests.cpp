@@ -97,6 +97,37 @@ TEST(every_available_kernel_floor_span_matches_the_scalar_reference) {
     CHECK_EQ(tested, available_kernel_count());
 }
 
+// ---- wall_span -------------------------------------------------------------------------------
+
+TEST(every_available_kernel_wall_span_matches_the_scalar_reference) {
+    KernelGuard guard;
+    int tested = 0;
+    const auto texels = random_texels(4096, 7);
+    for (FogKernel k : kAllKernels) {
+        if (!ge::opt::set_fog_kernel(k)) continue;
+        ++tested;
+        Rng r(17);
+        for (std::size_t n = 0; n <= 70; ++n) {
+            for (std::size_t offset = 0; offset < 4; ++offset) {
+                for (int variant = 0; variant < 4; ++variant) {
+                    double tpos = r.range(0.0, 64.0);
+                    double step = r.range(0.05, 4.0);
+                    if (variant == 1) { tpos = -0.4; step = 0.35; }
+                    if (variant == 2) { tpos = 63.99; step = 1.0 / 3.0; }
+                    if (variant == 3) { tpos = 0.0; step = 1.0; }
+                    const std::uint32_t tx = r.next() & 63u;
+                    const auto params = ge::opt::make_wall_span_params(texels.data(), tpos, step, tx);
+                    std::vector<std::uint32_t> got(n + 8, 0xCAFEBABEu), want(n + 8, 0xCAFEBABEu);
+                    ge::scalar::wall_span(want.data() + offset, n, texels.data(), tpos, step, tx);
+                    ge::opt::wall_span(got.data() + offset, n, params);
+                    CHECK(got == want);
+                }
+            }
+        }
+    }
+    CHECK_EQ(tested, available_kernel_count());
+}
+
 // ---- sprite_span -----------------------------------------------------------------------------
 
 TEST(shade_u32_known_values) {

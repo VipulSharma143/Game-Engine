@@ -15,6 +15,17 @@ void floor_span(std::uint32_t* dst, std::size_t count, const FloorSpanParams& p)
     scalar::floor_span(dst, count, p.texels, p.fx[0], p.fy[0], p.sx[0], p.sy[0], p.parity[0]);
 }
 
+void wall_span(std::uint32_t* dst, std::size_t count, const WallSpanParams& p) noexcept {
+#if defined(GE_HAVE_ASM)
+    switch (active_fog_kernel()) {
+        case FogKernel::Avx2: ge_wall_span_avx2(dst, count, &p); return;
+        case FogKernel::Sse2: ge_wall_span_sse2(dst, count, &p); return;
+        case FogKernel::Scalar: break;
+    }
+#endif
+    scalar::wall_span(dst, count, p.texels, p.tpos[0], p.step[0], p.tx[0]);
+}
+
 bool sprite_span(std::uint32_t* dst, std::size_t count, const SpriteSpanParams& p) noexcept {
 #if defined(GE_HAVE_ASM)
     switch (active_fog_kernel()) {

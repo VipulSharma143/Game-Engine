@@ -125,6 +125,10 @@ EnemyDecision enemy_think(Enemy& e, ge::Vec2 pos, ge::Vec2 player, const ge::Gri
             const ge::Vec2 toward{to.x / dist, to.y / dist};
             if (dist < e.min_range) out.move = {-toward.x * e.speed * dt, -toward.y * e.speed * dt};  // back away
             else out.move = {-toward.y * e.strafe_sign * e.speed * 0.5 * dt, toward.x * e.strafe_sign * e.speed * 0.5 * dt};
+            if (e.attack_range > 0.0 && dist <= e.attack_range && e.attack_cooldown <= 0.0) {
+                out.attack = true;
+                e.attack_cooldown = e.attack_interval;
+            }
             if (e.shoot_cooldown <= 0.0) {
                 out.fire = true;
                 out.aim = toward;

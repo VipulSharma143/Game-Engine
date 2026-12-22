@@ -52,6 +52,7 @@ struct SDLPlatform::Impl {
     bool sdl_started = false;
     float wheel_accumulator = 0.0f;  // fractional wheel/touchpad scroll not yet worth a palette step
     std::string ppm_path;
+    std::string window_title = "SORTED Engine";
     Uint64 title_ticks = 0;
     std::uint64_t title_frames = 0;
 };
@@ -79,7 +80,8 @@ Status SDLPlatform::init(const EngineConfig& config) {
     }
     if (!SDL_Init(SDL_INIT_VIDEO)) return Status::failure(std::string("SDL_Init: ") + SDL_GetError());
     s.sdl_started = true;
-    s.window = SDL_CreateWindow("Game Engine", config.width * config.window_scale, config.height * config.window_scale,
+    s.window = SDL_CreateWindow(config.window_title.empty() ? "SORTED Engine" : config.window_title.c_str(),
+                                config.width * config.window_scale, config.height * config.window_scale,
                                 SDL_WINDOW_RESIZABLE);
     if (!s.window) return Status::failure(std::string("SDL_CreateWindow: ") + SDL_GetError());
     s.renderer = SDL_CreateRenderer(s.window, nullptr);
@@ -94,6 +96,7 @@ Status SDLPlatform::init(const EngineConfig& config) {
     if (config.capture_mouse) s.mouse_captured = SDL_SetWindowRelativeMouseMode(s.window, true);
     s.wanted_capture = true;
     s.ppm_path = config.headless.ppm_path;
+    s.window_title = config.window_title.empty() ? "SORTED Engine" : config.window_title;
     s.title_ticks = SDL_GetTicks();
     GE_LOG_INFO("SDL3 video driver: %s", SDL_GetCurrentVideoDriver() ? SDL_GetCurrentVideoDriver() : "?");
     return Status::success();
@@ -194,7 +197,7 @@ void SDLPlatform::present(const Framebuffer& frame, std::uint64_t) {
     const Uint64 now = SDL_GetTicks();
     if (now - s.title_ticks >= 1000) {
         char title[96];
-        std::snprintf(title, sizeof title, "Game Engine - %.0f fps",
+        std::snprintf(title, sizeof title, "%s - %.0f fps", s.window_title.c_str(),
                       static_cast<double>(s.title_frames) * 1000.0 / static_cast<double>(now - s.title_ticks));
         SDL_SetWindowTitle(s.window, title);
         s.title_ticks = now;

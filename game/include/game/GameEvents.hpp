@@ -9,7 +9,7 @@
 
 namespace game {
 
-enum class GameState { Menu, Playing, Paused, Victory, GameOver, Quit };
+enum class GameState { Menu, Playing, Paused, Intermission, Victory, GameOver, Quit };
 
 // Published at the end of every fixed update step (also while paused or in a menu), after
 // everything that step triggered, so a sound started in a step is mixed in that same step.
@@ -31,6 +31,8 @@ struct EnemyShot { ge::Vec2 position; };                 // an enemy fired a bol
 struct Explosion { ge::Vec2 position; double radius = 0.0; };
 struct WeaponSwitched { int weapon = 0; };              // a WeaponId
 struct WeaponPickedUp { int weapon = 0; int ammo_added = 0; bool first_time = false; };
+struct SecretFound { int x = 0; int y = 0; int bonus = 0; };
+struct StageCleared { int stage = 0; int total_stages = 0; int score = 0; };
 struct GameWon { int score = 0; unsigned shots = 0; unsigned hits = 0; };
 
 }  // namespace game

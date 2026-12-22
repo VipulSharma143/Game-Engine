@@ -21,10 +21,13 @@ SpriteArt SpriteArt::make() {
     a.enemy[static_cast<int>(ge::EnemyKind::Gunner)][0] = build(kGunnerRows, kGunnerPalette);
     a.enemy[static_cast<int>(ge::EnemyKind::Brute)][0] = build(kBruteRows, kBrutePalette);
     a.enemy[static_cast<int>(ge::EnemyKind::Skitter)][0] = build(kSkitterRows, kSkitterPalette);
+    a.enemy[static_cast<int>(ge::EnemyKind::Boss)][0] = build(kBossRows, kBossPalette);
     for (auto& frames : a.enemy) frames[1] = frames[0].mirrored();
     a.shotgun_icon = build(kShotgunIconRows, kShotgunIconPalette);
     a.chaingun_icon = build(kChaingunIconRows, kChaingunIconPalette);
     a.launcher_icon = build(kLauncherIconRows, kLauncherIconPalette);
+    a.armor_icon = build(kArmorIconRows, kArmorIconPalette);
+    a.powerup_icon = build(kPowerupIconRows, kPowerupIconPalette);
     return a;
 }
 
@@ -33,6 +36,8 @@ const ge::SpriteImage* SpriteArt::pickup_icon(ge::PickupKind kind) const noexcep
         case ge::PickupKind::Shotgun: return &shotgun_icon;
         case ge::PickupKind::Chaingun: return &chaingun_icon;
         case ge::PickupKind::Launcher: return &launcher_icon;
+        case ge::PickupKind::Armor: return &armor_icon;
+        case ge::PickupKind::Powerup: return &powerup_icon;
         default: return nullptr;
     }
 }

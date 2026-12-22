@@ -55,9 +55,10 @@ constexpr std::uint32_t kGrey = 0xFFB4BCC8u;
 constexpr std::uint32_t kRed = 0xFFFF6B6Bu;
 constexpr std::uint32_t kPlayerMarker = 0xFFE040E0u;
 // Minimap colours by wall id (0 = floor, 10 = door, 11 = locked door).
-constexpr std::uint32_t kMapColors[18] = {0xFF2A2A2Au, 0xFFC83C3Cu, 0xFF3CBE3Cu, 0xFF465ADCu, 0xFFD2BE3Cu, 0xFF3CBEBEu,
+constexpr std::uint32_t kMapColors[19] = {0xFF2A2A2Au, 0xFFC83C3Cu, 0xFF3CBE3Cu, 0xFF465ADCu, 0xFFD2BE3Cu, 0xFF3CBEBEu,
                                           0xFFBE46BEu, 0xFFE6E6E6u, 0xFFE68C32u, 0xFF8C5A32u, 0xFF78501Eu, 0xFFAA2828u,
-                                          0xFF2E8B57u, 0xFFD4C020u, 0xFF6B8E4Eu, 0xFFA0522Du, 0xFFFF4500u, 0xFF7FD4FFu};
+                                          0xFF2E8B57u, 0xFFD4C020u, 0xFF6B8E4Eu, 0xFFA0522Du, 0xFFFF4500u, 0xFF7FD4FFu,
+                                          0xFFC83C3Cu};
 
 struct Orb {
     ge::Vec2 position;
@@ -156,6 +157,12 @@ public:
         if (edit_ && editor_.has_selection() && ge::is_solid_object(editor_.selected()))
             renderer_.set_highlight_cell(editor_.selected_x(), editor_.selected_y());
         else renderer_.clear_highlight();
+        lights_.clear();
+        for (const ge::LightSpawn& l : level().lights)
+            lights_.push_back({l.position, 4.5, 0.85, 0xFFFFB860u, l.position.x * 1.7 + l.position.y, 0.18});
+        for (const Orb& o : orbs_)
+            if (!o.stuck) lights_.push_back({o.position, 2.8, 0.65, 0xFFFF9A3Cu, 0.0, 0.0});
+        renderer_.set_lights(lights_, elapsed_);
         renderer_.render(level().map, camera, fb);
 
         sprites_.clear();  // reused every frame; no allocation once it has grown
@@ -235,14 +242,16 @@ private:
         markers_.clear();
         for (const ge::Vec2& p : level().target_spawns) markers_.push_back({p, 0xFF4FA3FFu, 0.45, false, true});
         for (const ge::EnemySpawn& p : level().enemy_spawns) {
-            constexpr std::uint32_t kEnemyColors[ge::kEnemyKindCount] = {0xFFE04040u, 0xFFE0A030u, 0xFF9040C0u, 0xFF40E0A0u};
+            constexpr std::uint32_t kEnemyColors[ge::kEnemyKindCount] = {0xFFE04040u, 0xFFE0A030u, 0xFF9040C0u, 0xFF40E0A0u, 0xFFFF3070u};
             markers_.push_back({p.position, kEnemyColors[static_cast<int>(p.kind) % ge::kEnemyKindCount], 0.55, false, true});
         }
         for (const ge::PickupSpawn& p : level().pickups) {
-            constexpr std::uint32_t kPickupColors[] = {0xFF4CD964u, 0xFFFFC107u, 0xFF40D0FFu, 0xFFFF8030u, 0xFFC080FFu, 0xFFFF5050u};
+            constexpr std::uint32_t kPickupColors[] = {0xFF4CD964u, 0xFFFFC107u, 0xFF40D0FFu, 0xFFFF8030u, 0xFFC080FFu, 0xFFFF5050u, 0xFF60B0FFu, 0xFFFFD84Au};
             const std::uint32_t color = kPickupColors[static_cast<int>(p.kind)];
             markers_.push_back({p.position, color, 0.30, true, false});
         }
+        for (const ge::LightSpawn& l : level().lights)
+            markers_.push_back({l.position, 0xFFFFE080u, 0.25, false, false});
     }
 
     void edit_step(const ge::InputState& in) {
@@ -286,7 +295,7 @@ private:
         fill_rect(fb, x0 - 1, y0 - 1, w + 2, h + 2, 0xFF000000u);
         for (int y = 0; y < map.height(); ++y)
             for (int x = 0; x < map.width(); ++x)
-                fill_rect(fb, x0 + x * cell, y0 + y * cell, cell, cell, kMapColors[std::min<int>(map.cell(x, y), 17)]);
+                fill_rect(fb, x0 + x * cell, y0 + y * cell, cell, cell, kMapColors[std::min<int>(map.cell(x, y), 18)]);
         auto dot = [&](ge::Vec2 p, std::uint32_t color) {
             const int size = std::max(2, cell - 1);
             fill_rect(fb, x0 + static_cast<int>(std::floor(p.x)) * cell + (cell - size) / 2, y0 + static_cast<int>(std::floor(p.y)) * cell + (cell - size) / 2, size, size, color);
@@ -365,6 +374,7 @@ private:
     bool edit_ = false;
     ge::CrosshairTarget target_;
     std::vector<ge::Sprite> sprites_;
+    std::vector<ge::PointLight> lights_;
     std::string message_;
     bool message_ok_ = true;
     double message_time_ = 0.0;
@@ -417,6 +427,7 @@ int main(int argc, char** argv) {
     config.height = 240;
     config.max_frames = 600;       // headless default; a window runs until it is closed
     config.deterministic = true;
+    config.window_title = "SORTED Viewer";
 
     {
         const char* explicit_path = arg_value(argc, argv, "--settings");

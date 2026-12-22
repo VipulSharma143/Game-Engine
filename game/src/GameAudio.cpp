@@ -45,6 +45,8 @@ GameAudio::GameAudio(GameApplication& app, ge::AudioMixer& mixer, const ge::Soun
     on(PickupCollected{}, [this](const PickupCollected&) { mixer_.play(bank_.pickup, 0.7f); });
     on(DoorOpened{}, [this](const DoorOpened& e) { mixer_.play(bank_.door, 0.8f, audio_pan_for(app_.camera(), {e.x + 0.5, e.y + 0.5})); });
     on(DoorLocked{}, [this](const DoorLocked&) { mixer_.play(bank_.locked, 0.7f); });
+    on(SecretFound{}, [this](const SecretFound&) { mixer_.play(bank_.wave_clear, 0.85f); });
+    on(StageCleared{}, [this](const StageCleared&) { mixer_.play(bank_.wave_clear, 0.9f); });
     on(GameWon{}, [this](const GameWon&) { mixer_.play(bank_.win, 0.9f); });
     on(StateChanged{}, [this](const StateChanged& e) {
         // Menu navigation blips; entering Victory/Quit has its own sound or none.

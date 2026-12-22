@@ -46,7 +46,7 @@ public:
     const std::uint32_t* floor_atlas() const noexcept { return floor_atlas_.data(); }
 
 private:
-    std::array<Texture, 18> walls_;  // index 0 is a magenta "missing" texture; 10 = door, 11 = locked door
+    std::array<Texture, 19> walls_;  // 0 missing, 1-9/12-17 walls, 10 door, 11 locked door, 18 secret wall
     std::array<Texture, 2> floors_;
     Texture ceiling_;
     std::vector<std::uint32_t> floor_atlas_;  // floors_[0] then floors_[1], built by make_procedural

@@ -16,6 +16,9 @@ struct Player {
     double mouse_sensitivity = 0.0025;  // radians per pixel of mouse motion
     int health = 100;
     int max_health = 100;
+    int armor = 0;                // absorbs half of incoming damage
+    int max_armor = 100;
+    double overcharge_timer = 0.0; // > 0: 2x damage and faster fire rate
     int keys = 0;                 // collected keys; one opens one locked door
 };
 

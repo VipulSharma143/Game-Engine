@@ -45,11 +45,12 @@ Release assets are exactly those four files and `SHA256SUMS.txt`.
 - Earlier (still valid): launching by bare name resolves the real executable location (`/proc/self/exe`, `_get_pgmptr` on Windows); `tools/test_changelog.py` 11/11; `release.sh` rehearsed against a throwaway origin (dry run, cancel, rejections, three consecutive releases, failed-push recovery).
 - Not verified: anything on Windows (including `std::filesystem::rename` replacing the level file on save), any GitHub Actions run, tag-triggered publishing, rebuilding the `.deb`/Setup.exe after the editing change (one more installed header, `LevelEditor.hpp`), Debug/ASan/no-asm builds *with* SDL, real audio hardware, play on a real display.
 
-## Verification results (0.5.0 render work, 2026-10-31)
+## Verification results (0.5.0 render, lighting, sliding doors & gameplay expansion, 2026-12-22)
 
-- Release `--werror` (SDL off), Release `--no-asm`, Debug `address;undefined` (all SDL off): 20/20 CTest entries each. New: `assembly_span_kernels` (floor row, sprite row, tint: every kernel this CPU has, lengths 0-70, four destination offsets, guard words, exact-size input arrays, edge positions such as exact texel borders and -1e-20) and tests for lead aiming, rocket self-damage and the tint flashes.
-- `ge-bench`'s frame checksum is identical for the original build, the new AVX2 build and the no-NASM build at 320x200 and 640x400; sprite output differs from the original by at most one colour level in 1633 of 64000 pixels of a test scene (same pixels touched). Timings are in docs/PERFORMANCE.md.
-- Not verified: the new `.asm` files were assembled for win64 (NASM accepts them) but never linked or run on Windows; SDL builds were not rebuilt (no SDL here), so the Viewer and the SDL path were not compiled after this change; the sprite and tint kernels were not measured inside the running game loop; no play-testing of the two gameplay changes.
+- Windows x64 (MinGW-w64 GCC 16.2.0, NASM 3.02, CMake 4.4.4, `GE_SDL=OFF`, `-DGE_WARNINGS_AS_ERRORS=ON`): Release, Debug, and Release `-DGE_ASM=OFF` builds tested with CTest (`20/20` passing), including `wall_span` SSE2/AVX2 equivalence (`assembly_span_kernels`), dynamic `PointLight` + `DoorSystem` sliding-door raycasting + `citadel.txt` (`unit_content`), and Boss/Armor/Overcharge/Secret/Campaign tests (`unit_world_gameplay`).
+- `ge-bench --textured-only --width 640 --height 400` on Windows x64: textured frame median dropped from `1.660 ms` to `1.430 ms` with `wall_span` + precomputed `camera_x_` (`wall_span` AVX2 `164.8 ns` vs scalar `319.3 ns`, `1.94x`, identical pixels across Scalar/SSE2/AVX2).
+- Headless smoke runs verified on `citadel`: `funkshot --headless --level citadel --frames 120` and `sorted-viewer --headless --level citadel --frames 60` exit `0` with NASM AVX2 active.
+- Not verified in this pass: SDL3 window mode (`GE_SDL=OFF` locally), MSVC build, Inno Setup installers, and Linux CI rebuild after the latest changes.
 
 ## Known limitations
 

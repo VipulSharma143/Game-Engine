@@ -174,12 +174,15 @@ std::optional<std::string> serialize_level_text(const Level& level, std::string&
     if (!put(level.spawn, 'P', "player spawn")) return std::nullopt;
     for (const Vec2& p : level.target_spawns) if (!put(p, 'T', "target")) return std::nullopt;
     for (const EnemySpawn& p : level.enemy_spawns) {
-        constexpr char kChars[kEnemyKindCount] = {'E', 'G', 'B', 'F'};
+        constexpr char kChars[kEnemyKindCount] = {'E', 'G', 'B', 'F', 'Z'};
         if (!put(p.position, kChars[static_cast<int>(p.kind) % kEnemyKindCount], "enemy")) return std::nullopt;
     }
     for (const PickupSpawn& p : level.pickups) {
-        constexpr char kChars[] = {'H', 'A', 'K', 'S', 'C', 'R'};
+        constexpr char kChars[] = {'H', 'A', 'K', 'S', 'C', 'R', 'U', 'Q'};
         if (!put(p.position, kChars[static_cast<int>(p.kind)], "pickup")) return std::nullopt;
+    }
+    for (const LightSpawn& l : level.lights) {
+        if (!put(l.position, 'O', "light")) return std::nullopt;
     }
     if (!is_known_theme(level.theme)) { error = "unknown theme '" + level.theme + "'"; return std::nullopt; }
 

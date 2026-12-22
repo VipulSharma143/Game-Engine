@@ -15,6 +15,7 @@ struct RayHit {
     std::uint8_t wall_id = 0;
     bool y_side = false;   // true when the ray crossed a horizontal grid line last
     double distance = 0.0; // ray parameter t: hit point = origin + dir * t
+    double door_offset = 0.0; // [0..1) sliding door shift along the face
 };
 
 // Grid DDA. With dir = camera.direction + camera.plane * k, `distance` is the

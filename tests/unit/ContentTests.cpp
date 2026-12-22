@@ -10,11 +10,14 @@
 #include "TestFramework.hpp"
 #include "engine/audio/Synth.hpp"
 #include "engine/renderer/Framebuffer.hpp"
+#include "engine/renderer/Lighting.hpp"
 #include "engine/renderer/Particles.hpp"
+#include "engine/renderer/Raycaster.hpp"
 #include "engine/renderer/Renderer.hpp"
 #include "engine/renderer/SpriteImage.hpp"
 #include "engine/renderer/SpriteRenderer.hpp"
 #include "engine/renderer/Texture.hpp"
+#include "engine/world/Doors.hpp"
 #include "engine/world/LevelLoader.hpp"
 
 namespace {
@@ -42,7 +45,7 @@ std::set<std::pair<int, int>> reachable(const ge::Level& level) {
         for (const auto& [dx, dy] : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}}) {
             const int nx = x + dx, ny = y + dy;
             const std::uint8_t id = level.map.cell(nx, ny);
-            const bool open = id == 0 || id == ge::kDoorId || id == ge::kLockedDoorId;
+            const bool open = id == 0 || id == ge::kDoorId || id == ge::kLockedDoorId || id == ge::kSecretWallId;
             if (open && seen.insert({nx, ny}).second) q.push({nx, ny});
         }
     }
@@ -338,4 +341,65 @@ TEST(the_new_weapon_and_enemy_sounds_exist_and_are_deterministic) {
     }
     CHECK(a.explosion.duration_seconds() > a.shotgun.duration_seconds());   // a blast rumbles longer than a gunshot
     CHECK(a.chaingun.duration_seconds() < a.shot.duration_seconds());       // chaingun rounds are short
+}
+
+// ---- sliding doors, secret walls and dynamic lighting ---------------------------------------------------------
+
+TEST(sliding_doors_animate_recessed_raycast_and_open_passably) {
+    ge::Level level = parse_ok("map:\n#######\n#P.D.2#\n#######\n");
+    ge::DoorSystem doors;
+    CHECK(level.map.is_solid(3, 1));
+    CHECK(doors.trigger(level.map, 3, 1));
+    CHECK(!doors.trigger(level.map, 3, 1));  // already opening
+
+    // Partially open: ray down the middle hits the open gap or recessed panel; ray near the bottom edge hits the door.
+    doors.step(level.map, 0.25);  // open ~0.4
+    CHECK(level.map.door_open(3, 1) > 0.3f && level.map.door_open(3, 1) < 0.6f);
+    CHECK(level.map.is_solid(3, 1));
+    const ge::RayHit gap = ge::cast_ray(level.map, {1.5, 1.15}, {1.0, 0.0});
+    CHECK(gap.hit && gap.cell_x == 5);  // passed through the opened left side to wall '2'
+    const ge::RayHit panel = ge::cast_ray(level.map, {1.5, 1.85}, {1.0, 0.0});
+    CHECK(panel.hit && panel.cell_x == 3 && panel.door_offset > 0.3);  // hit the recessed sliding door
+
+    // Finish sliding: becomes passable and then clears.
+    for (int i = 0; i < 40; ++i) doors.step(level.map, 1.0 / 60.0);
+    CHECK(!level.map.is_solid(3, 1));
+    CHECK_EQ(doors.active_count(), 0u);
+}
+
+TEST(dynamic_lights_brighten_textured_walls_and_floors_deterministically) {
+    const ge::Level& level = ge::test_level();
+    const ge::TextureSet tex = ge::TextureSet::make_procedural();
+    ge::Renderer r;
+    r.set_textures(&tex);
+    ge::Framebuffer dark(160, 100), lit(160, 100);
+    const ge::Camera cam = ge::Camera::from_angle(level.spawn, 0.0, 66.0);
+    r.render(level.map, cam, dark);
+
+    const ge::PointLight lights[] = {{{level.spawn.x + 1.5, level.spawn.y}, 4.5, 1.0, 0xFFFFB860u, 0.0, 0.1}};
+    r.set_lights(lights, 0.5);
+    r.render(level.map, cam, lit);
+    CHECK(lit.checksum() != dark.checksum());
+    r.clear_lights();
+    ge::Framebuffer again(160, 100);
+    r.render(level.map, cam, again);
+    CHECK_EQ(again.checksum(), dark.checksum());
+}
+
+TEST(citadel_level_parses_with_boss_lights_secrets_armor_and_powerup) {
+    std::string error;
+    const auto citadel = ge::load_level_file(fs::path(GE_ASSETS_DIR) / "levels" / "citadel.txt", error);
+    CHECK(citadel.has_value());
+    if (!citadel) return;
+    CHECK(!citadel->lights.empty());
+    bool has_boss = false, has_armor = false, has_powerup = false, has_secret = false;
+    for (const auto& e : citadel->enemy_spawns) has_boss |= (e.kind == ge::EnemyKind::Boss);
+    for (const auto& p : citadel->pickups) {
+        has_armor |= (p.kind == ge::PickupKind::Armor);
+        has_powerup |= (p.kind == ge::PickupKind::Powerup);
+    }
+    for (int y = 0; y < citadel->map.height(); ++y)
+        for (int x = 0; x < citadel->map.width(); ++x)
+            has_secret |= (citadel->map.cell(x, y) == ge::kSecretWallId);
+    CHECK(has_boss && has_armor && has_powerup && has_secret);
 }

@@ -56,6 +56,11 @@ public:
     template <typename T>
     T* get(Entity e) noexcept { return alive(e) ? storage<T>().get(e.index) : nullptr; }
 
+    template <typename T>
+    const T* get(Entity e) const noexcept {
+        return (alive(e) && storage_if<T>()) ? storage_if<T>()->get(e.index) : nullptr;
+    }
+
     // Calls fn(Entity, A&, B&...) for every live entity that has all listed components.
     template <typename A, typename... Rest, typename Fn>
     void each(Fn&& fn) {
