@@ -6,7 +6,9 @@
 #include "engine/core/Config.hpp"
 #include "engine/core/GameLoop.hpp"
 #include "engine/core/Logger.hpp"
+#include "engine/core/Settings.hpp"
 #include "engine/core/Time.hpp"
+#include "engine/renderer/Quality.hpp"
 
 namespace {
 std::vector<std::string> g_lines;
@@ -117,4 +119,19 @@ TEST(logger_parses_level_names) {
     CHECK(ge::Logger::parse_level("debug", l));
     CHECK(l == ge::LogLevel::Debug);
     CHECK(!ge::Logger::parse_level("nope", l));
+}
+
+TEST(config_and_settings_parse_quality_presets) {
+    ge::EngineConfig c;
+    CHECK(c.quality == ge::QualityPreset::High);
+    const char* argv[] = {"funkshot", "--quality", "ultra"};
+    CHECK(ge::parse_arguments(3, argv, c).ok);
+    CHECK(c.quality == ge::QualityPreset::Ultra);
+
+    const char* bad_argv[] = {"funkshot", "--quality", "potato"};
+    CHECK(!ge::parse_arguments(3, bad_argv, c).ok);
+
+    CHECK(ge::apply_settings_text("quality = medium\n", c).ok);
+    CHECK(c.quality == ge::QualityPreset::Medium);
+    CHECK(!ge::apply_settings_text("quality = invalid\n", c).ok);
 }

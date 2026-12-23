@@ -17,12 +17,11 @@ ge::SpriteImage build(const std::string_view (&rows)[R], const std::pair<char, s
 
 SpriteArt SpriteArt::make() {
     SpriteArt a;
-    a.enemy[static_cast<int>(ge::EnemyKind::Grunt)][0] = build(kGruntRows, kGruntPalette);
-    a.enemy[static_cast<int>(ge::EnemyKind::Gunner)][0] = build(kGunnerRows, kGunnerPalette);
-    a.enemy[static_cast<int>(ge::EnemyKind::Brute)][0] = build(kBruteRows, kBrutePalette);
-    a.enemy[static_cast<int>(ge::EnemyKind::Skitter)][0] = build(kSkitterRows, kSkitterPalette);
-    a.enemy[static_cast<int>(ge::EnemyKind::Boss)][0] = build(kBossRows, kBossPalette);
-    for (auto& frames : a.enemy) frames[1] = frames[0].mirrored();
+    for (int k = 0; k < ge::kEnemyKindCount; ++k) {
+        const auto kind = static_cast<ge::EnemyKind>(k);
+        for (int pose = 0; pose < kPoseCount; ++pose) a.enemy[k][pose] = make_humanoid_sprite(kind, pose);
+        a.corpse[k] = make_humanoid_corpse(kind);
+    }
     a.shotgun_icon = build(kShotgunIconRows, kShotgunIconPalette);
     a.chaingun_icon = build(kChaingunIconRows, kChaingunIconPalette);
     a.launcher_icon = build(kLauncherIconRows, kLauncherIconPalette);

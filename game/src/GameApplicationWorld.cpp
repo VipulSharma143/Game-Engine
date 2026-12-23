@@ -96,15 +96,26 @@ void GameApplication::update_enemies(double dt) {
         auto* t = entities_.get<ge::Transform>(enemies_[i]);
         auto* en = entities_.get<Enemy>(enemies_[i]);
         en->flash = std::max(0.0, en->flash - dt * 5.0);
+        en->attack_anim = std::max(0.0, en->attack_anim - dt);
+        en->hurt_anim = std::max(0.0, en->hurt_anim - dt);
         const EnemyDecision d = enemy_think(*en, t->position, player_.position, level_.map, field_, alerted, dt);
         t->position = slide_move(level_.map, t->position, d.move, en->radius);
-        if (d.attack) damage_player(en->damage);
+        if (d.attack) {
+            en->attack_anim = 0.25;
+            damage_player(en->damage);
+        }
         if (d.fire) {
+            en->attack_anim = 0.22;
             // Aim where the player is going, not where they were; imperfectly (kLeadFactor) so strafing still works.
             const ge::Vec2 base_aim = lead_aim(t->position, player_.position, player_velocity_, en->shot_speed, kLeadFactor);
             const ge::Vec2 aim = (base_aim.x == 0.0 && base_aim.y == 0.0) ? d.aim : base_aim;
             if (en->kind == ge::EnemyKind::Boss) {
                 for (double off : {-0.16, 0.0, 0.16}) {
+                    const double c = std::cos(off), s = std::sin(off);
+                    spawn_enemy_bolt(i, {aim.x * c - aim.y * s, aim.x * s + aim.y * c});
+                }
+            } else if (en->kind == ge::EnemyKind::Commando) {
+                for (double off : {-0.06, 0.06}) {
                     const double c = std::cos(off), s = std::sin(off);
                     spawn_enemy_bolt(i, {aim.x * c - aim.y * s, aim.x * s + aim.y * c});
                 }

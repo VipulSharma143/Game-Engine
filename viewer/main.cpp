@@ -27,8 +27,10 @@
 #include "engine/platform/HeadlessPlatform.hpp"
 #include "engine/platform/PlatformFactory.hpp"
 #include "engine/platform/ScriptedInput.hpp"
+#include "engine/renderer/Quality.hpp"
 #include "engine/renderer/Raycaster.hpp"
 #include "engine/renderer/Renderer.hpp"
+#include "engine/renderer/Scanner.hpp"
 #include "engine/renderer/SpriteRenderer.hpp"
 #include "engine/renderer/TextRenderer.hpp"
 #include "engine/resources/AssetPath.hpp"
@@ -97,8 +99,12 @@ public:
 
     ge::Status initialize(const ge::EngineConfig& config) override {
         config_ = config;
+        settings_ = ge::quality_preset_settings(config.quality);
         textures_ = ge::TextureSet::make_procedural();
         renderer_.set_textures(textured_ ? &textures_ : nullptr);
+        renderer_.set_settings(settings_);
+        renderer_.set_defer_post_process(true);
+        renderer_.set_profiling(true);
         enter_level(start_ < levels_.size() ? start_ : 0);
         last_frame_ = Clock::now();
         return ge::Status::success();
@@ -113,10 +119,23 @@ public:
             return;
         }
         if (in.toggle_debug) debug_ = !debug_;
+        if (in.inspector_toggle) inspector_ = !inspector_;
+        if (in.quality_cycle) {
+            const int next = (static_cast<int>(settings_.preset) + 1) % 4;
+            settings_ = ge::quality_preset_settings(static_cast<ge::QualityPreset>(next));
+            renderer_.set_settings(settings_);
+            toast({true, std::string("QUALITY: ") + ge::quality_preset_name(settings_.preset)});
+        }
+        if (in.scan) {
+            scanner_.trigger(position_);
+            toast({true, "TACTICAL SCAN PULSE"});
+        }
+        scanner_.step(dt);
         if (in.edit_toggle) {
             edit_ = !edit_;
             if (!edit_) renderer_.clear_highlight();
         }
+        if (inspector_) inspector_step(in);
         if (in.use) {
             if (editor_.dirty()) toast(ge::Status::failure("UNSAVED EDITS: F5 SAVE OR F9 DISCARD"));  // never drop edits silently
             else enter_level((index_ + 1) % levels_.size());
@@ -163,6 +182,8 @@ public:
         for (const Orb& o : orbs_)
             if (!o.stuck) lights_.push_back({o.position, 2.8, 0.65, 0xFFFF9A3Cu, 0.0, 0.0});
         renderer_.set_lights(lights_, elapsed_);
+        renderer_.set_scanner(scanner_.active() ? &scanner_ : nullptr);
+        renderer_.set_settings(settings_);
         renderer_.render(level().map, camera, fb);
 
         sprites_.clear();  // reused every frame; no allocation once it has grown
@@ -170,7 +191,8 @@ public:
         auto add_marker = [&](ge::Vec2 position, double size, std::uint32_t color, double flash, bool diamond) {
             const bool selected = edit_ && editor_.has_selection() && static_cast<int>(std::floor(position.x)) == editor_.selected_x() &&
                                   static_cast<int>(std::floor(position.y)) == editor_.selected_y();
-            sprites_.push_back({position, selected ? size * 1.3 : size, color, selected ? pulse : flash, diamond});
+            const double scan_glow = scanner_.reveals(position) ? scanner_.alpha() * 0.7 : 0.0;
+            sprites_.push_back({position, selected ? size * 1.3 : size, color, std::max(selected ? pulse : flash, scan_glow), diamond});
         };
         for (const Marker& m : markers_) add_marker(m.position, m.size, m.color, m.flash, m.diamond);
         if (edit_) {
@@ -178,7 +200,9 @@ public:
             sprites_.push_back({{target_.free_x + 0.5, target_.free_y + 0.5}, 0.22, kWhite, 0.0, true});  // where an insert lands
         }
         for (const Orb& o : orbs_) sprites_.push_back({o.position, o.stuck ? 0.10 : 0.14, o.stuck ? 0xFFB5531Cu : 0xFFFF9A3Cu, 0.0, false});
-        ge::draw_sprites(camera, renderer_.depth(), sprites_, fb);
+        ge::SpriteRenderOptions spr_opts{settings_.reflections, settings_.reflection_strength};
+        ge::draw_sprites(camera, renderer_.depth(), sprites_, fb, sprite_scratch_, spr_opts);
+        if (textured_) renderer_.apply_post_process(fb);
 
         const int cx = fb.width() / 2, cy = fb.height() / 2;  // crosshair (yellow and longer while editing)
         const std::uint32_t cross = edit_ ? kYellow : kWhite;
@@ -187,13 +211,14 @@ public:
             fb.set_pixel(cx, cy - d, cross); fb.set_pixel(cx, cy + d, cross);
         }
 
-        ge::draw_text_shadowed(fb, 4, 4, "SORTED VIEWER", kYellow);
+        ge::draw_text_shadowed(fb, 4, 4, std::string("SORTED STUDIO  [") + ge::quality_preset_name(settings_.preset) + "]", kYellow);
         ge::draw_text_shadowed(fb, 4, 14, "LEVEL " + std::to_string(index_ + 1) + "/" + std::to_string(levels_.size()) + ": " + upper(level().name), kWhite);
-        ge::draw_text_shadowed(fb, fb.width() - ge::text_width("ESC: HELP") - 4, 4, "ESC: HELP", kGrey);
+        ge::draw_text_shadowed(fb, fb.width() - ge::text_width("F4: INSPECTOR  ESC: HELP") - 4, 4, "F4: INSPECTOR  ESC: HELP", kGrey);
         if (edit_) draw_edit_hud(fb);
         else if (hits_ > 0) ge::draw_text_shadowed(fb, 4, 24, "HITS: " + std::to_string(hits_), kWhite);
         if (message_time_ > 0.0) centered(fb, fb.height() - 14, message_, message_ok_ ? kWhite : kRed);
 
+        if (inspector_) draw_inspector(fb);
         if (debug_) draw_stats(fb);
         if (paused_) draw_help(fb, true);
         else if (elapsed_ < kHelpSeconds) draw_help(fb, false);
@@ -242,7 +267,7 @@ private:
         markers_.clear();
         for (const ge::Vec2& p : level().target_spawns) markers_.push_back({p, 0xFF4FA3FFu, 0.45, false, true});
         for (const ge::EnemySpawn& p : level().enemy_spawns) {
-            constexpr std::uint32_t kEnemyColors[ge::kEnemyKindCount] = {0xFFE04040u, 0xFFE0A030u, 0xFF9040C0u, 0xFF40E0A0u, 0xFFFF3070u};
+            constexpr std::uint32_t kEnemyColors[ge::kEnemyKindCount] = {0xFFE04040u, 0xFFE0A030u, 0xFF9040C0u, 0xFF40E0A0u, 0xFFFF3070u, 0xFF58D0FFu};
             markers_.push_back({p.position, kEnemyColors[static_cast<int>(p.kind) % ge::kEnemyKindCount], 0.55, false, true});
         }
         for (const ge::PickupSpawn& p : level().pickups) {
@@ -332,6 +357,67 @@ private:
         }
     }
 
+    void inspector_step(const ge::InputState& in) {
+        constexpr int kRows = 8;
+        if (in.menu_move_y != 0) inspector_row_ = ((inspector_row_ + in.menu_move_y) % kRows + kRows) % kRows;
+        const int delta = in.menu_move_x != 0 ? in.menu_move_x : (in.confirm ? 1 : 0);
+        if (delta == 0) return;
+        switch (inspector_row_) {
+            case 0: {
+                const int p = ((static_cast<int>(settings_.preset) + delta) % 4 + 4) % 4;
+                settings_ = ge::quality_preset_settings(static_cast<ge::QualityPreset>(p));
+                break;
+            }
+            case 1: settings_.reflections = !settings_.reflections; break;
+            case 2: settings_.contact_ao = !settings_.contact_ao; break;
+            case 3: settings_.normal_shading = !settings_.normal_shading; break;
+            case 4: settings_.bloom = !settings_.bloom; break;
+            case 5: settings_.tonemap = !settings_.tonemap; break;
+            case 6: settings_.atmospheric_haze = !settings_.atmospheric_haze; break;
+            case 7: scanner_.trigger(position_); break;
+            default: break;
+        }
+    }
+
+    void draw_inspector(ge::Framebuffer& fb) const {
+        const int w = 186, h = 158;
+        const int x = fb.width() - w - 6, y = 16;
+        fill_rect(fb, x, y, w, h, 0xFF101620u);
+        frame_rect(fb, x, y, w, h, kYellow);
+        ge::draw_text_shadowed(fb, x + 6, y + 5, "ENGINE INSPECTOR (F4)", kYellow);
+        const char* labels[8] = {"PRESET", "REFLECTIONS", "CONTACT AO", "NORMAL BUMP", "BLOOM GLOW", "ACES TONEMAP", "ATMOS HAZE", "SCAN PULSE"};
+        auto val = [&](int r) -> std::string {
+            switch (r) {
+                case 0: return ge::quality_preset_name(settings_.preset);
+                case 1: return settings_.reflections ? "ON" : "OFF";
+                case 2: return settings_.contact_ao ? "ON" : "OFF";
+                case 3: return settings_.normal_shading ? "ON" : "OFF";
+                case 4: return settings_.bloom ? "ON" : "OFF";
+                case 5: return settings_.tonemap ? "ON" : "OFF";
+                case 6: return settings_.atmospheric_haze ? "ON" : "OFF";
+                default: return scanner_.active() ? "ACTIVE" : "READY (V)";
+            }
+        };
+        for (int r = 0; r < 8; ++r) {
+            const int ry = y + 18 + r * 11;
+            const bool sel = (r == inspector_row_);
+            if (sel) fill_rect(fb, x + 3, ry - 1, w - 6, 9, 0xFF243448u);
+            ge::draw_text_shadowed(fb, x + 6, ry, labels[r], sel ? kYellow : kWhite);
+            const std::string v = val(r);
+            ge::draw_text_shadowed(fb, x + w - ge::text_width(v) - 6, ry, v, sel ? kYellow : kGrey);
+        }
+        const ge::RenderTimings& t = renderer_.timings();
+        char buf[64];
+        std::snprintf(buf, sizeof buf, "PASSES MS  TOT %.2f", t.total_ms);
+        ge::draw_text_shadowed(fb, x + 6, y + 112, buf, kYellow);
+        std::snprintf(buf, sizeof buf, "FLR %.2f  WAL %.2f", t.floor_ms, t.walls_ms);
+        ge::draw_text_shadowed(fb, x + 6, y + 123, buf, kGrey);
+        std::snprintf(buf, sizeof buf, "RFL %.2f  PFX %.2f", t.reflections_ms, t.postfx_ms);
+        ge::draw_text_shadowed(fb, x + 6, y + 134, buf, kGrey);
+        std::snprintf(buf, sizeof buf, "LIGHTS %zu  THEME %s", lights_.size(), upper(level().theme).c_str());
+        ge::draw_text_shadowed(fb, x + 6, y + 145, buf, kGrey);
+    }
+
     void draw_stats(ge::Framebuffer& fb) const {
         char line[96];
         int y = fb.height() - 50;
@@ -374,7 +460,12 @@ private:
     bool edit_ = false;
     ge::CrosshairTarget target_;
     std::vector<ge::Sprite> sprites_;
+    ge::SpriteScratch sprite_scratch_;
     std::vector<ge::PointLight> lights_;
+    ge::RenderSettings settings_;
+    ge::TacticalScanner scanner_;
+    bool inspector_ = false;
+    int inspector_row_ = 0;
     std::string message_;
     bool message_ok_ = true;
     double message_time_ = 0.0;

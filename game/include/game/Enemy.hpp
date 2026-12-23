@@ -23,7 +23,9 @@ struct Enemy {
     int damage = 10;
     double radius = 0.3;          // body radius (collision and hit detection)
     double flash = 0.0;           // 0..1 hit feedback
-    // Ranged enemies (gunners) keep their distance and shoot instead of biting.
+    double attack_anim = 0.0;     // > 0: firing / attack pose timer
+    double hurt_anim = 0.0;       // > 0: stagger pose timer
+    // Ranged enemies (gunners/commandos/boss) keep their distance and shoot instead of biting.
     bool ranged = false;
     double min_range = 0.0;       // backs away when the player is closer than this
     double max_range = 0.0;       // stands and shoots within this distance (Attack state)

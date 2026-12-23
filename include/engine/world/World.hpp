@@ -64,9 +64,9 @@ struct PickupSpawn {
     Vec2 position{};
 };
 
-// What an enemy spawn cell holds: 'E' grunt, 'G' gunner, 'B' brute, 'F' skitter, 'Z' boss.
-enum class EnemyKind : std::uint8_t { Grunt, Gunner, Brute, Skitter, Boss };
-constexpr int kEnemyKindCount = 5;
+// What an enemy spawn cell holds: 'E' grunt, 'G' gunner, 'B' brute, 'F' skitter, 'Z' boss, 'M' commando.
+enum class EnemyKind : std::uint8_t { Grunt, Gunner, Brute, Skitter, Boss, Commando };
+constexpr int kEnemyKindCount = 6;
 struct EnemySpawn {
     Vec2 position{};
     EnemyKind kind = EnemyKind::Grunt;
@@ -99,7 +99,7 @@ struct Level {
 
 // Rows use '#' or '1'-'9' or 'a'-'f' for walls ('#' = id 1, 'a'-'f' = ids 12-17, '=' = secret wall 18),
 // '.' or ' ' for empty space and 'P' for the single player spawn, 'T' for a preferred target spawn,
-// 'E'/'G'/'B'/'F'/'Z' for grunt, gunner, brute, skitter or boss spawns, 'H'/'A'/'K'/'U'/'Q' for health, ammo,
+// 'E'/'G'/'B'/'F'/'Z'/'M' for grunt, gunner, brute, skitter, boss or commando spawns, 'H'/'A'/'K'/'U'/'Q' for health, ammo,
 // key, armor and overcharge pickups, 'S'/'C'/'R' for shotgun, chaingun and launcher, 'O' for a light source,
 // 'D' for a door and 'L' for a door that needs a key. All rows must have equal length.
 std::optional<Level> parse_level(std::span<const std::string_view> rows, std::string& error);

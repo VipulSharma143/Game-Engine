@@ -15,13 +15,19 @@ struct InputState {
     double turn = 0.0;     // +1 = turn right (clockwise on the map)
     double look = 0.0;     // horizontal mouse motion this frame, in pixels (+ = right)
     bool fire = false;     // held
+    bool alt_fire = false; // held (RMB / F)
     bool use = false;      // pressed this frame (edge)
+    bool scan = false;     // pressed this frame (edge): tactical pulse (V)
     bool reload = false;   // pressed this frame (edge)
     bool toggle_debug = false;  // pressed this frame (edge)
     bool pause = false;         // pressed this frame (edge)
     bool confirm = false;       // pressed this frame (edge): menus
     bool menu_quit = false;     // pressed this frame (edge): quit from a menu
     bool quit = false;
+    int menu_move_y = 0;        // menu vertical navigation edge (-1 up, +1 down)
+    int menu_move_x = 0;        // menu horizontal option edge (-1 left, +1 right)
+    bool inspector_toggle = false; // F4: engine render/postfx/profiler inspector
+    bool quality_cycle = false;    // F6: cycle quality preset
 
     // Weapons (FunkShot). Edges like `use`; the SDL platform maps keys 1-9 and the mouse wheel to them.
     int weapon_slot = 0;         // 1-9: select that weapon slot (0 = none)
@@ -44,7 +50,9 @@ struct InputState {
     // Clears everything that must act once: presses and per-frame deltas (held keys and axes stay).
     void clear_edges() noexcept {
         look = 0.0;
-        use = reload = toggle_debug = pause = confirm = menu_quit = false;
+        use = scan = reload = toggle_debug = pause = confirm = menu_quit = false;
+        menu_move_y = menu_move_x = 0;
+        inspector_toggle = quality_cycle = false;
         weapon_slot = weapon_cycle = 0;
         edit_toggle = edit_select = edit_insert = edit_remove = edit_move = false;
         edit_change = edit_deselect = edit_save = edit_load = false;
@@ -53,8 +61,10 @@ struct InputState {
     // Adds the presses and deltas of `other` to this state (used to carry them over to the next frame).
     void add_edges(const InputState& other) noexcept {
         look += other.look;
-        use |= other.use; reload |= other.reload; toggle_debug |= other.toggle_debug;
+        use |= other.use; scan |= other.scan; reload |= other.reload; toggle_debug |= other.toggle_debug;
         pause |= other.pause; confirm |= other.confirm; menu_quit |= other.menu_quit;
+        menu_move_y += other.menu_move_y; menu_move_x += other.menu_move_x;
+        inspector_toggle |= other.inspector_toggle; quality_cycle |= other.quality_cycle;
         if (other.weapon_slot != 0) weapon_slot = other.weapon_slot;  // the latest choice wins
         weapon_cycle += other.weapon_cycle;
         edit_toggle |= other.edit_toggle; edit_select |= other.edit_select; edit_insert |= other.edit_insert;

@@ -20,7 +20,7 @@ namespace ge {
 enum class ObjectKind : std::uint8_t {
     None, Wall, Door, LockedDoor, Target, Enemy, Health, Ammo, Key, PlayerStart,
     Gunner, Brute, Skitter, Shotgun, Chaingun, Launcher,
-    Boss, Armor, Powerup, Light, SecretWall
+    Boss, Armor, Powerup, Light, SecretWall, Commando
 };
 
 struct EditObject {

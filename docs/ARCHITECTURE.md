@@ -18,13 +18,13 @@
 | Module | Contents |
 | --- | --- |
 | `core` | `Engine`, `Application`, `EngineConfig` / CLI parser, `Settings` (`settings.ini`), `FrameTimer`, `FixedStepper`, `EventBus`, `Logger`, `Status`, `Math` |
-| `renderer` | `Framebuffer`, `Camera`, `cast_ray` (2D DDA + recessed sliding doors), `crosshair_target`, `Renderer` (flat + textured with precomputed `camera_x_` offsets), `Lighting` (`PointLight` radial + flicker lighting on walls/floors/ceilings), `TextureSet` (4 themes, 19 wall IDs including secret walls), `SpriteImage`, `SpriteRenderer`, `ParticleSystem`, `TextRenderer` |
-| `world` | `GridMap` (wall IDs + fractional `door_open` state), `DoorSystem` (smooth sliding animation for doors, locked doors, and secret push-walls), `Level`, `parse_level_text`, `serialize_level_text`, `save_level_file` (atomic write + round-trip check), `LevelEditor`, `EntityWorld` / `ComponentStorage`, `MotionBatch` |
+| `renderer` | `Framebuffer`, `Camera`, `cast_ray` (DDA + recessed sliding doors), `crosshair_target`, `Renderer` (flat + textured with `camera_x_` offsets, planar floor reflections, wall-floor contact AO, height/bump shading, atmospheric horizon haze, `RenderTimings`), `QualityPreset` / `RenderSettings`, `PostProcess` (separable bright-pass bloom + ACES filmic tonemap + vignette), `TacticalScanner`, `Lighting` (`PointLight` radial + flicker lighting), `TextureSet` (4 themes, 19 wall IDs + bump maps + floor reflectivity), `SpriteImage`, `SpriteRenderer` (`SpriteRenderOptions` reflections), `ParticleSystem`, `TextRenderer` |
+| `world` | `GridMap` (wall IDs + fractional `door_open` state), `DoorSystem` (smooth sliding animation for doors, locked doors, and secret push-walls), `Level`, `parse_level_text`, `serialize_level_text`, `save_level_file` (atomic write + round-trip check), `LevelEditor` (34-item palette), `EntityWorld` / `ComponentStorage`, `MotionBatch` |
 | `physics` | `collides_aabb`, `move_with_collision` (axis-separated sliding) |
-| `platform` | `IPlatform`, `InputState`, `SDLPlatform` (SDL3 window, relative mouse, wheel, configurable key bindings + fixed editor keys), `HeadlessPlatform`, `ScriptedInput`, `FrameDump` (PPM / ASCII), `PlatformFactory` |
+| `platform` | `IPlatform`, `InputState` (`alt_fire`, `scan`, `menu_move_x/y`, `inspector_toggle`, `quality_cycle`), `SDLPlatform` (SDL3 window, relative mouse, wheel, configurable key bindings + fixed editor/viewer keys), `HeadlessPlatform`, `ScriptedInput`, `FrameDump` (PPM / ASCII), `PlatformFactory` |
 | `audio` | `AudioMixer` (16-voice stereo constant-power panner), `SoundBank` (`Synth` procedural synthesis), `Wav` (16-bit PCM writer), `SDLAudioDevice` |
 | `resources` | `AssetPath` (`GE_ASSETS`, CWD, `<exe>/../share/<stem>/assets`), `ResourceManager` |
-| `optimized` | `CpuFeatures` (CPUID + XGETBV), `scalar::` bit-exact C++ references, `opt::` runtime dispatch to NASM kernels (`fill_u32`, `fill_column_u32`, `fnv1a64_u32`, `vec2_madd`, `fog_blend`, `floor_span`, `wall_span`, `sprite_span`, `tint`) |
+| `optimized` | `CpuFeatures` (CPUID + XGETBV), `scalar::` bit-exact C++ references, `opt::` runtime dispatch to NASM kernels (`fill_u32`, `fill_column_u32`, `fnv1a64_u32`, `vec2_madd`, `fog_blend`, `floor_span`, `wall_span`, `sprite_span`, `tint`, `bloom_add`) |
 
 ## Coordinate & Format Conventions
 

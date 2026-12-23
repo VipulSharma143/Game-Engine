@@ -259,3 +259,28 @@ TEST(span_kernels_preserve_callee_saved_state) {
         CHECK(a == ra && b == rb && c == rc && d == rd && e == re && f == rf);
     }
 }
+
+// ---- bloom_add -------------------------------------------------------------------------------
+
+TEST(every_available_kernel_bloom_add_matches_the_scalar_reference) {
+    KernelGuard guard;
+    int tested = 0;
+    for (FogKernel k : kAllKernels) {
+        if (!ge::opt::set_fog_kernel(k)) continue;
+        ++tested;
+        Rng r(41);
+        for (std::size_t n = 0; n <= 70; ++n) {
+            for (std::size_t offset = 0; offset < 4; ++offset) {
+                for (std::uint32_t scale : {0u, 1u, 128u, 256u, 300u}) {
+                    const auto base = random_texels(n + 8, n * 11 + scale);
+                    const auto glow = random_texels(n + 8, n * 19 + scale + 3);
+                    std::vector<std::uint32_t> got = base, want = base;
+                    ge::scalar::bloom_add(want.data() + offset, glow.data() + offset, n, scale);
+                    ge::opt::bloom_add(got.data() + offset, glow.data() + offset, n, scale);
+                    CHECK(got == want);
+                }
+            }
+        }
+    }
+    CHECK_EQ(tested, available_kernel_count());
+}

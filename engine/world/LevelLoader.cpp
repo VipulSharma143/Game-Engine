@@ -174,7 +174,7 @@ std::optional<std::string> serialize_level_text(const Level& level, std::string&
     if (!put(level.spawn, 'P', "player spawn")) return std::nullopt;
     for (const Vec2& p : level.target_spawns) if (!put(p, 'T', "target")) return std::nullopt;
     for (const EnemySpawn& p : level.enemy_spawns) {
-        constexpr char kChars[kEnemyKindCount] = {'E', 'G', 'B', 'F', 'Z'};
+        constexpr char kChars[kEnemyKindCount] = {'E', 'G', 'B', 'F', 'Z', 'M'};
         if (!put(p.position, kChars[static_cast<int>(p.kind) % kEnemyKindCount], "enemy")) return std::nullopt;
     }
     for (const PickupSpawn& p : level.pickups) {

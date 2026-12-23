@@ -46,6 +46,9 @@ shows a textured level you can walk around:
 | E | next level |
 | R | textures on/off |
 | F3 | statistics: frame rate, position, which fog routine runs (NASM AVX2/SSE2 or C++) |
+| F4 | **Engine Inspector**: per-pass render timings overlay (`floor`, `walls`, `refl`, `postfx`) |
+| F6 | cycle graphics quality preset (`LOW`, `MEDIUM`, `HIGH`, `ULTRA`) |
+| V | **Tactical Scanner** wave revealing walls, doors, secrets, pickups, and enemies |
 | Esc, then Q | pause and help, then quit |
 | F2 | **edit mode** on/off (see below) |
 
@@ -87,9 +90,10 @@ A complete first program is installed as `share/sorted/examples/hello-sorted/`. 
 
 ## What works
 
-- SDL3 window with keyboard/mouse input, menus, intermission, and pause; textured raycaster with distance fog, dynamic `PointLight` illumination, recessed sliding doors, and level themes; five enemy kinds (including the Overlord boss), four weapons, projectiles with blast damage, particle effects, pickups (health, ammo, keys, weapons, armor, overcharge), secret push-walls, waves, and campaign progression; eight text-file levels; synthesised sound; headless mode with scripted input (PPM, ASCII, WAV output).
-- NASM x86-64 routines for System V and Windows x64 with bit-identical C++ fallbacks (`fog_blend`, `floor_span`, `wall_span`, `sprite_span`, `tint` in SSE2/AVX2). See [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
-- 20 CTest entries (unit, platform, assembly equivalence, integration), plus a separate benchmark tool.
+- SDL3 window with keyboard/mouse input, translucent live-3D Home Screen (`Quality` switcher + Controls), intermission, and pause; textured raycaster with quality presets (`Low`, `Medium`, `High`, `Ultra`), planar floor reflections, wall-floor contact AO, bump-normal shading, atmospheric horizon haze, ACES tone curve + vignette, separable SIMD bloom (`bloom_add`), dynamic `PointLight` illumination, `TacticalScanner` (`V`), and recessed sliding doors; six enemy kinds with multi-pose shaded humanoid rigs (`Grunt`, `Gunner`, `Brute`, `Skitter`, `Commando`, `Overlord`), four animated weapons with alt-fire modes, projectiles with blast damage, particle effects + theme weather, pickups (health, ammo, keys, weapons, armor, overcharge), secret push-walls, waves, and campaign progression; eight text-file levels; synthesised sound; headless mode with scripted input (PPM, ASCII, WAV output).
+- Standalone `sorted-studio` diagnostics CLI (`--inspect-level`, `--render-passes`, `--benchmark-presets`) plus `F4` in-Viewer Engine Inspector.
+- NASM x86-64 routines for System V and Windows x64 with bit-identical C++ fallbacks (`fog_blend`, `floor_span`, `wall_span`, `sprite_span`, `tint`, `bloom_add` in SSE2/AVX2). See [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+- 21 CTest entries without SDL (22 with SDL enabled: unit, platform, assembly equivalence, studio smoke, integration), plus `ge-bench`.
 
 ## Not implemented
 
@@ -120,10 +124,13 @@ On Debian/Ubuntu/Mint, building SDL3 from source needs the window-system headers
 | --- | --- |
 | W A S D / arrows up-down | move / strafe |
 | mouse, or arrows left-right | look |
-| left click or Space | fire |
+| left click or Space | primary fire |
+| right click or F | **alt-fire** (Pistol 3-round burst, Shotgun double-barrel, Chaingun overdrive, Launcher tri-micro volley) |
+| V | trigger **Tactical Scanner** wave |
+| F6 | cycle graphics quality preset (`LOW` / `MEDIUM` / `HIGH` / `ULTRA`) |
 | R | reload |
 | E | open the door in front of you (a locked door uses up a key) |
-| F3 | debug overlay (FPS, entities, NASM or C++ backend) |
+| F3 | debug overlay (FPS, quality preset, entities, NASM or C++ backend) |
 | Tab | release / recapture the mouse |
 | Esc or P | pause (Esc again or Enter resumes, Q quits) |
 | Enter / click | confirm in menus |
@@ -139,9 +146,10 @@ Headless options: `--headless --ppm out.ppm` saves the final frame; `--window --
 walls (they find routes through mazes and wait behind closed doors). Four kinds:
 
 | Enemy | Health | Behaviour | Worth | Drops |
-| --- | --- | --- | --- | --- |
+| --- | --- | --- | --- | --- | --- |
 | Grunt (`E`) | 60 | runs at you and bites for 10 | 150 | every third kill drops health |
 | Gunner (`G`) | 50 | keeps 3.5-8.5 cells away, sidesteps, shoots a slow bolt for 12 that you can dodge, backs off if you close in | 220 | ammo |
+| Commando (`M`) | 95 | tactical trooper firing 2-bolt spread volleys (13 dmg each), keeps mid-range cover | 300 | armor if low |
 | Brute (`B`) | 170 | slow, huge, bites for 28 | 400 | health |
 | Skitter (`F`) | 24 | very fast, bites for 5, one pistol shot | 90 | |
 | Overlord (`Z`) | 650 | boss: glowing aura, 3-bolt spread volley (14 each) + 35-dmg slam | 1500 | overcharge |
@@ -244,7 +252,7 @@ See [docs/BUILDING.md](docs/BUILDING.md).
 | --- | --- | --- |
 | `GE_ASM` | `AUTO` | `AUTO` uses NASM if found, `ON` requires it, `OFF` uses the C++ fallback only |
 | `GE_BUILD_TESTS` | `ON` | Build the test executables and register them with CTest |
-| `GE_BUILD_TOOLS` | `ON` | Build `ge-bench` |
+| `GE_BUILD_TOOLS` | `ON` | Build `ge-bench` and `sorted-studio` |
 | `GE_WARNINGS_AS_ERRORS` | `OFF` | Treat compiler warnings as errors (used for GCC in CI) |
 | `GE_SANITIZE` | empty | e.g. `-DGE_SANITIZE="address;undefined"` (GCC/Clang) |
 
@@ -276,6 +284,7 @@ game/                       FunkShot: game library (player, application, demo to
 asm/x86_64/                 NASM sources (common + linux: System V, windows: Windows x64)
 tests/                      unit, platform, assembly, integration (+ tiny test harness in tests/support)
 tools/benchmark-runner/     ge-bench
+tools/sorted-studio/        sorted-studio diagnostics and preset profiler CLI
 cmake/  docs/  assets/      build modules, documentation, levels and settings
 packaging/                  Inno Setup scripts (FunkShot-Setup.exe, SORTED-Setup.exe) and Linux menu entries
 examples/hello-sorted/      smallest program built on the installed engine

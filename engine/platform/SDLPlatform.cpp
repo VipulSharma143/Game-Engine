@@ -141,6 +141,13 @@ void SDLPlatform::poll_input(InputState& input) {
                         input.weapon_slot = static_cast<int>(sc) - static_cast<int>(SDL_SCANCODE_1) + 1;
                         break;
                     case SDL_SCANCODE_F2: input.edit_toggle = true; break;
+                    case SDL_SCANCODE_F4: input.inspector_toggle = true; break;
+                    case SDL_SCANCODE_F6: input.quality_cycle = true; break;
+                    case SDL_SCANCODE_V: input.scan = true; break;
+                    case SDL_SCANCODE_UP: --input.menu_move_y; break;
+                    case SDL_SCANCODE_DOWN: ++input.menu_move_y; break;
+                    case SDL_SCANCODE_LEFT: --input.menu_move_x; break;
+                    case SDL_SCANCODE_RIGHT: ++input.menu_move_x; break;
                     case SDL_SCANCODE_DELETE: case SDL_SCANCODE_X: input.edit_remove = true; break;
                     case SDL_SCANCODE_M: input.edit_move = true; break;
                     case SDL_SCANCODE_C: input.edit_change = true; break;
@@ -183,7 +190,9 @@ void SDLPlatform::poll_input(InputState& input) {
     input.forward = axis(any_down(k, s.forward), any_down(k, s.backward));
     input.strafe = axis(any_down(k, s.right), any_down(k, s.left));
     input.turn = axis(any_down(k, s.turn_right), any_down(k, s.turn_left));
-    input.fire = any_down(k, s.fire) || (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_LMASK) != 0;
+    const SDL_MouseButtonFlags mouse = SDL_GetMouseState(nullptr, nullptr);
+    input.fire = any_down(k, s.fire) || (mouse & SDL_BUTTON_LMASK) != 0;
+    input.alt_fire = k[SDL_SCANCODE_F] || (mouse & SDL_BUTTON_RMASK) != 0;
 }
 
 void SDLPlatform::present(const Framebuffer& frame, std::uint64_t) {

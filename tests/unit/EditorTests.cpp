@@ -170,7 +170,7 @@ TEST(editor_inserts_every_palette_item_and_selects_the_new_object) {
         CHECK(editor.has_selection() && editor.selected_x() == x && editor.selected_y() == y);
     }
     CHECK(editor.dirty());
-    CHECK_EQ(editor.level().enemy_spawns.size(), 5u);  // grunt, gunner, brute, skitter, boss
+    CHECK_EQ(editor.level().enemy_spawns.size(), 6u);  // grunt, gunner, brute, skitter, boss, commando
     CHECK_EQ(editor.level().enemy_spawns[1].kind, ge::EnemyKind::Gunner);  // row-major: the gunner is right of the grunt
     CHECK_EQ(editor.level().target_spawns.size(), 1u);
     CHECK_EQ(editor.level().pickups.size(), 8u);       // health, ammo, key, shotgun, chaingun, launcher, armor, powerup

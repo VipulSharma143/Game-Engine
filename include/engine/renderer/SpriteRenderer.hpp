@@ -47,10 +47,16 @@ struct SpriteScratch {
 
 // Draws shaded round sprites. `depth` holds one wall distance per screen column.
 // Returns how many sprites had at least one visible column.
-// The first form allocates its working buffers on every call; the second reuses `scratch`.
+struct SpriteRenderOptions {
+    bool reflect_floor = false;
+    int reflection_strength = 85;  // 0..255
+};
+
 int draw_sprites(const Camera& camera, std::span<const double> depth, std::span<const Sprite> sprites,
                  Framebuffer& target);
 int draw_sprites(const Camera& camera, std::span<const double> depth, std::span<const Sprite> sprites,
                  Framebuffer& target, SpriteScratch& scratch);
+int draw_sprites(const Camera& camera, std::span<const double> depth, std::span<const Sprite> sprites,
+                 Framebuffer& target, SpriteScratch& scratch, const SpriteRenderOptions& options);
 
 }  // namespace ge

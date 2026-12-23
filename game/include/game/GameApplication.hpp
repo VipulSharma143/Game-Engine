@@ -10,7 +10,9 @@
 #include "engine/physics/Collision.hpp"
 #include "engine/renderer/Lighting.hpp"
 #include "engine/renderer/Particles.hpp"
+#include "engine/renderer/Quality.hpp"
 #include "engine/renderer/Renderer.hpp"
+#include "engine/renderer/Scanner.hpp"
 #include "engine/renderer/SpriteRenderer.hpp"
 #include "engine/world/Doors.hpp"
 #include "engine/world/MotionBatch.hpp"
@@ -84,6 +86,10 @@ public:
     int secrets_total() const noexcept { return secrets_total_; }
     int stage_index() const noexcept { return static_cast<int>(campaign_index_); }
     int stage_count() const noexcept { return static_cast<int>(campaign_.size()); }
+    ge::QualityPreset quality_preset() const noexcept { return settings_.preset; }
+    void set_quality_preset(ge::QualityPreset preset) noexcept;
+    const ge::RenderSettings& render_settings() const noexcept { return settings_; }
+    bool scanner_active() const noexcept { return scanner_.active(); }
 
     // Picking up a weapon: owning it, its starting ammo (or a top-up if already owned), and switching to it.
     void give_weapon(WeaponId id);
@@ -101,7 +107,11 @@ private:
     ge::Level level_;
     ge::Level initial_level_;          // pristine copy: restart() restores doors and pickups from it
     ge::DoorSystem doors_;
+    ge::RenderSettings settings_;
+    ge::TacticalScanner scanner_;
     std::vector<ge::PointLight> lights_;
+    struct Corpse { ge::Vec2 position; ge::EnemyKind kind; double ttl; };
+    std::vector<Corpse> corpses_;
     int secrets_found_ = 0;
     int secrets_total_ = 0;
     bool use_textures_ = false;
@@ -132,6 +142,12 @@ private:
     std::vector<ShotTarget> shot_scratch_;  // reused by every shot
     std::uint32_t spread_state_ = 0x9E3779B9u;  // deterministic spread for shotgun pellets and chaingun jitter
     double anim_time_ = 0.0;           // walking animation clock
+    double walk_bob_ = 0.0;
+    double menu_time_ = 0.0;
+    int menu_row_ = 0;
+    bool menu_controls_ = false;
+    double scan_cooldown_ = 0.0;
+    double weather_accum_ = 0.0;
     double blast_flash_ = 0.0;         // 0..1 warm screen flash after an explosion nearby
     ge::EventBus events_;
     struct FeedMessage { std::string text; double ttl; };
@@ -160,7 +176,9 @@ private:
     void remove_pickup(std::size_t index);
     void spawn_targets(std::size_t wanted, double speed_scale);
     void reset_weapons();
-    void fire_weapon();
+    void fire_weapon(bool alt_fire = false);
+    void cycle_quality(int delta) noexcept;
+    void spawn_weather_particles(double dt);
     double spread_random() noexcept;                 // [-1, 1)
     bool damage_thing(std::size_t combined, int damage, ge::Vec2 where);  // targets first, then enemies; true if killed
     void build_shot_targets();

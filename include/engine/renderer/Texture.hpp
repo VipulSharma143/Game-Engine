@@ -25,10 +25,17 @@ public:
     void set(int x, int y, std::uint32_t c) noexcept {
         pixels_[static_cast<std::size_t>((y & (kSize - 1)) * kSize + (x & (kSize - 1)))] = c;
     }
+    // Precomputed signed horizontal luminance gradient [-127, 127] for bump/normal lighting.
+    int bump_at(int x, int y) const noexcept {
+        if (bump_.empty()) return 0;
+        return bump_[static_cast<std::size_t>((y & (kSize - 1)) * kSize + (x & (kSize - 1)))];
+    }
+    void compute_normals();
     const std::vector<std::uint32_t>& pixels() const noexcept { return pixels_; }
 
 private:
     std::vector<std::uint32_t> pixels_;
+    std::vector<std::int8_t> bump_;
 };
 
 // Wall textures indexed by wall id (1-9 walls, 10 door, 11 locked door, 12-17 extra walls), two floor variants (laid
@@ -44,12 +51,16 @@ public:
     // Both floor variants back to back (2 * kSize * kSize texels): variant v starts at v * kSize * kSize. The
     // floor-row kernels pick the variant per pixel from the cell parity, which needs one contiguous block.
     const std::uint32_t* floor_atlas() const noexcept { return floor_atlas_.data(); }
+    int floor_reflectivity() const noexcept { return floor_reflectivity_; }
+    std::uint32_t horizon_color() const noexcept { return horizon_color_; }
 
 private:
     std::array<Texture, 19> walls_;  // 0 missing, 1-9/12-17 walls, 10 door, 11 locked door, 18 secret wall
     std::array<Texture, 2> floors_;
     Texture ceiling_;
     std::vector<std::uint32_t> floor_atlas_;  // floors_[0] then floors_[1], built by make_procedural
+    int floor_reflectivity_ = 95;
+    std::uint32_t horizon_color_ = 0xFF141A2Au;
 };
 
 // Deterministic integer hash used by the generators (exposed for tests).

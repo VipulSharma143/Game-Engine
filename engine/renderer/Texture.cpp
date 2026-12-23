@@ -5,6 +5,22 @@
 
 namespace ge {
 
+void Texture::compute_normals() {
+    bump_.resize(static_cast<std::size_t>(kSize) * kSize);
+    auto luma = [&](int x, int y) -> int {
+        const std::uint32_t c = at(x, y);
+        return static_cast<int>((red_of(c) * 77u + green_of(c) * 150u + blue_of(c) * 29u) >> 8);
+    };
+    for (int y = 0; y < kSize; ++y) {
+        for (int x = 0; x < kSize; ++x) {
+            const int dx = luma(x + 1, y) - luma(x - 1, y);
+            const int dy = luma(x, y + 1) - luma(x, y - 1);
+            const int slope = std::clamp((dx + dy) / 2, -127, 127);
+            bump_[static_cast<std::size_t>(y * kSize + x)] = static_cast<std::int8_t>(slope);
+        }
+    }
+}
+
 std::uint32_t texture_hash(std::uint32_t x, std::uint32_t y, std::uint32_t seed) noexcept {
     std::uint32_t h = x * 0x8DA6B343u ^ y * 0xD8163841u ^ seed * 0xCB1AB31Fu;
     h ^= h >> 15; h *= 0x2C1B3C6Du;
@@ -274,19 +290,30 @@ TextureSet TextureSet::make_procedural(std::string_view theme) {
         make_grate(s.floors_[0], {105, 95, 90}, 22);
         make_grate(s.floors_[1], {80, 72, 68}, 23);
         make_pipes_ceiling(s.ceiling_, {48, 40, 40}, 31);
+        s.floor_reflectivity_ = 75;
+        s.horizon_color_ = 0xFF281612u;
     } else if (theme == "cavern") {
         make_rock(s.floors_[0], {95, 85, 75}, 24);
         make_rock(s.floors_[1], {75, 68, 60}, 25);
         make_rock(s.ceiling_, {48, 44, 46}, 32);
+        s.floor_reflectivity_ = 38;
+        s.horizon_color_ = 0xFF161318u;
     } else if (theme == "lab") {
         make_tiles(s.floors_[0], {205, 210, 215}, 26);
         make_tiles(s.floors_[1], {170, 178, 188}, 27);
         make_ceiling(s.ceiling_, {150, 160, 175}, 33);
+        s.floor_reflectivity_ = 145;
+        s.horizon_color_ = 0xFF1E2D3Cu;
     } else {
         make_floor(s.floors_[0], {105, 100, 95}, 20);
         make_floor(s.floors_[1], {80, 78, 76}, 21);
         make_ceiling(s.ceiling_, {55, 62, 88}, 30);
+        s.floor_reflectivity_ = 95;
+        s.horizon_color_ = 0xFF141A2Au;
     }
+    for (Texture& w : s.walls_) w.compute_normals();
+    for (Texture& f : s.floors_) f.compute_normals();
+    s.ceiling_.compute_normals();
     s.floor_atlas_.reserve(2u * s.floors_[0].pixels().size());
     for (const Texture& floor : s.floors_) s.floor_atlas_.insert(s.floor_atlas_.end(), floor.pixels().begin(), floor.pixels().end());
     return s;

@@ -19,9 +19,17 @@ struct Weapon {
     double cooldown = 0.0;         // > 0: cannot fire yet
     double reload_left = 0.0;      // > 0: reloading
     double flash = 0.0;            // muzzle flash / recoil, decays to 0
+    double recoil = 0.0;           // smooth weapon kick [0..1]
+    double slide_back = 0.0;       // pistol/shotgun slide & pump stroke [0..1]
+    double spin_angle = 0.0;       // chaingun barrel phase
     bool reloading() const noexcept { return reload_left > 0.0; }
     bool can_reload() const noexcept { return ammo < magazine && reserve != 0; }
     bool out_of_ammo() const noexcept { return ammo == 0 && reserve == 0; }
+};
+
+struct WeaponStepResult {
+    bool fired = false;
+    bool alt_fired = false;
 };
 
 struct ShotTarget {
@@ -41,5 +49,6 @@ ShotResult hitscan(const ge::GridMap& map, ge::Vec2 origin, double angle, std::s
 // An empty magazine starts a reload automatically (if there is spare ammo); `reload` starts one on demand.
 // A finished reload moves rounds from the reserve into the magazine.
 bool weapon_step(Weapon& weapon, bool fire, bool reload, double dt) noexcept;
+WeaponStepResult weapon_step_ex(Weapon& weapon, bool fire, bool alt_fire, bool reload, double dt) noexcept;
 
 }  // namespace game

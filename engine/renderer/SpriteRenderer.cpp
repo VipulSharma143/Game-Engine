@@ -35,11 +35,16 @@ std::uint32_t flash_fixed(double flash) noexcept { return static_cast<std::uint3
 int draw_sprites(const Camera& cam, std::span<const double> depth, std::span<const Sprite> sprites,
                  Framebuffer& target) {
     SpriteScratch scratch;
-    return draw_sprites(cam, depth, sprites, target, scratch);
+    return draw_sprites(cam, depth, sprites, target, scratch, {});
 }
 
 int draw_sprites(const Camera& cam, std::span<const double> depth, std::span<const Sprite> sprites,
                  Framebuffer& target, SpriteScratch& scratch) {
+    return draw_sprites(cam, depth, sprites, target, scratch, {});
+}
+
+int draw_sprites(const Camera& cam, std::span<const double> depth, std::span<const Sprite> sprites,
+                 Framebuffer& target, SpriteScratch& scratch, const SpriteRenderOptions& options) {
     const int w = target.width();
     const int h = target.height();
     if (w <= 0 || h <= 0 || depth.size() != static_cast<std::size_t>(w)) return 0;
@@ -91,6 +96,31 @@ int draw_sprites(const Camera& cam, std::span<const double> depth, std::span<con
             }
             if (!any_column) continue;
             auto span = opt::make_sprite_span_params(light_fixed(fog), flash, scratch.columns.data());
+            if (options.reflect_floor && options.reflection_strength > 0 && spr.z <= 0.15) {
+                const int refl_h = static_cast<int>(px * 0.6);
+                const int ry0 = std::max(0, static_cast<int>(std::floor(floor_y)));
+                const int ry1 = std::min(h, ry0 + refl_h);
+                for (int y = ry0; y < ry1; ++y) {
+                    const int dy = y - ry0;
+                    const int src_row = img.height - 1 - std::min(img.height - 1, dy * img.height / std::max(1, refl_h));
+                    const unsigned alpha = static_cast<unsigned>(options.reflection_strength * (refl_h - dy) / std::max(1, refl_h));
+                    if (alpha < 4u) continue;
+                    const unsigned inv = 256u - alpha;
+                    const std::uint32_t* srow = img.pixels.data() + static_cast<std::size_t>(src_row) * static_cast<std::size_t>(img.width);
+                    std::uint32_t* dst = pixels.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x0);
+                    for (std::size_t c = 0; c < n; ++c) {
+                        const std::int32_t ix = scratch.columns[c];
+                        if (ix < 0) continue;
+                        const std::uint32_t sc = srow[ix];
+                        if ((sc >> 24) < 128u) continue;
+                        const std::uint32_t shaded = scalar::shade_u32(sc, light_fixed(fog), flash);
+                        const std::uint32_t bg = dst[c];
+                        dst[c] = pack_rgb((red_of(bg) * inv + red_of(shaded) * alpha) >> 8,
+                                          (green_of(bg) * inv + green_of(shaded) * alpha) >> 8,
+                                          (blue_of(bg) * inv + blue_of(shaded) * alpha) >> 8);
+                    }
+                }
+            }
             for (int y = y0; y < y1; ++y) {
                 const int iy = std::min(static_cast<int>((y + 0.5 - top) / px * img.height), img.height - 1);
                 if (iy < 0) continue;  // above the picture: transparent

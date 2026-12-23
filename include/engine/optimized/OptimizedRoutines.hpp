@@ -115,6 +115,8 @@ std::uint32_t ge_sprite_span_sse2(std::uint32_t* dst, std::size_t count, const g
 std::uint32_t ge_sprite_span_avx2(std::uint32_t* dst, std::size_t count, const ge::opt::SpriteSpanParams* params);
 void ge_tint_sse2(std::uint32_t* px, std::size_t count, const ge::opt::TintParams* params);
 void ge_tint_avx2(std::uint32_t* px, std::size_t count, const ge::opt::TintParams* params);
+void ge_bloom_add_sse2(std::uint32_t* dst, const std::uint32_t* glow, std::size_t count, std::uint32_t scale);
+void ge_bloom_add_avx2(std::uint32_t* dst, const std::uint32_t* glow, std::size_t count, std::uint32_t scale);
 }
 
 extern "C" {
@@ -203,5 +205,8 @@ bool sprite_span(std::uint32_t* dst, std::size_t count, const SpriteSpanParams& 
 
 // In-place per-channel scale-and-add over `count` pixels; see scalar::tint_u32.
 void tint(std::uint32_t* px, std::size_t count, const TintParams& params) noexcept;
+
+// Additive bloom blend: dst[i] = min(255, dst[i] + ((glow[i] * scale) >> 8)); see scalar::bloom_add.
+void bloom_add(std::uint32_t* dst, const std::uint32_t* glow, std::size_t count, std::uint32_t scale) noexcept;
 
 }  // namespace ge::opt

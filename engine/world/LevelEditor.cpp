@@ -20,7 +20,7 @@ constexpr EditObject kPalette[] = {
     {ObjectKind::Wall, 12}, {ObjectKind::Wall, 13}, {ObjectKind::Wall, 14}, {ObjectKind::Wall, 15},
     {ObjectKind::Wall, 16}, {ObjectKind::Wall, 17},
     {ObjectKind::SecretWall, 0}, {ObjectKind::Light, 0}, {ObjectKind::Armor, 0}, {ObjectKind::Powerup, 0},
-    {ObjectKind::Boss, 0},
+    {ObjectKind::Boss, 0}, {ObjectKind::Commando, 0},
 };
 constexpr int kPaletteSize = static_cast<int>(sizeof kPalette / sizeof kPalette[0]);
 
@@ -59,15 +59,17 @@ ObjectKind object_kind(PickupKind k) noexcept {
 }
 bool is_enemy_kind(ObjectKind k) noexcept {
     return k == ObjectKind::Enemy || k == ObjectKind::Gunner || k == ObjectKind::Brute ||
-           k == ObjectKind::Skitter || k == ObjectKind::Boss;
+           k == ObjectKind::Skitter || k == ObjectKind::Boss || k == ObjectKind::Commando;
 }
 EnemyKind enemy_kind(ObjectKind k) noexcept {
     return k == ObjectKind::Gunner ? EnemyKind::Gunner : k == ObjectKind::Brute ? EnemyKind::Brute
-         : k == ObjectKind::Skitter ? EnemyKind::Skitter : k == ObjectKind::Boss ? EnemyKind::Boss : EnemyKind::Grunt;
+         : k == ObjectKind::Skitter ? EnemyKind::Skitter : k == ObjectKind::Boss ? EnemyKind::Boss
+         : k == ObjectKind::Commando ? EnemyKind::Commando : EnemyKind::Grunt;
 }
 ObjectKind object_kind(EnemyKind k) noexcept {
     return k == EnemyKind::Gunner ? ObjectKind::Gunner : k == EnemyKind::Brute ? ObjectKind::Brute
-         : k == EnemyKind::Skitter ? ObjectKind::Skitter : k == EnemyKind::Boss ? ObjectKind::Boss : ObjectKind::Enemy;
+         : k == EnemyKind::Skitter ? ObjectKind::Skitter : k == EnemyKind::Boss ? ObjectKind::Boss
+         : k == EnemyKind::Commando ? ObjectKind::Commando : ObjectKind::Enemy;
 }
 
 }  // namespace
@@ -90,6 +92,7 @@ std::string object_name(EditObject o) {
         case ObjectKind::Ammo: return "AMMO";
         case ObjectKind::Key: return "KEY";
         case ObjectKind::Boss: return "OVERLORD";
+        case ObjectKind::Commando: return "COMMANDO";
         case ObjectKind::Armor: return "ARMOR";
         case ObjectKind::Powerup: return "OVERCHARGE";
         case ObjectKind::Light: return "LIGHT";

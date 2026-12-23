@@ -33,8 +33,18 @@ ShotResult hitscan(const ge::GridMap& map, ge::Vec2 origin, double angle, std::s
 }
 
 bool weapon_step(Weapon& w, bool fire, bool reload, double dt) noexcept {
+    return weapon_step_ex(w, fire, false, reload, dt).fired;
+}
+
+WeaponStepResult weapon_step_ex(Weapon& w, bool fire, bool alt_fire, bool reload, double dt) noexcept {
     w.cooldown = std::max(0.0, w.cooldown - dt);
     w.flash = std::max(0.0, w.flash - dt * 6.0);
+    w.recoil = std::max(0.0, w.recoil - dt * 5.0);
+    w.slide_back = std::max(0.0, w.slide_back - dt * 7.0);
+    if (fire || alt_fire) w.spin_angle += dt * 18.0;
+    else w.spin_angle += dt * 1.5;
+
+    WeaponStepResult res;
     if (w.reloading()) {
         w.reload_left -= dt;
         if (w.reload_left <= 0.0) {
@@ -44,20 +54,35 @@ bool weapon_step(Weapon& w, bool fire, bool reload, double dt) noexcept {
             w.ammo += take;
             if (w.reserve >= 0) w.reserve -= take;
         }
-        return false;
+        return res;
     }
-    if (w.out_of_ammo()) return false;  // nothing left to fire or load
+    if (w.out_of_ammo()) return res;  // nothing left to fire or load
     if ((reload && w.can_reload()) || w.ammo == 0) {
         w.reload_left = w.reload_time;
-        return false;
+        return res;
     }
-    if (fire && w.cooldown <= 0.0) {
-        --w.ammo;
-        w.cooldown = w.fire_interval;
-        w.flash = 1.0;
-        return true;
+    if (w.cooldown <= 0.0) {
+        if (alt_fire) {
+            --w.ammo;
+            w.cooldown = w.fire_interval * 1.35;
+            w.flash = 1.0;
+            w.recoil = 1.0;
+            w.slide_back = 1.0;
+            res.fired = true;
+            res.alt_fired = true;
+            return res;
+        }
+        if (fire) {
+            --w.ammo;
+            w.cooldown = w.fire_interval;
+            w.flash = 1.0;
+            w.recoil = 0.75;
+            w.slide_back = 0.9;
+            res.fired = true;
+            return res;
+        }
     }
-    return false;
+    return res;
 }
 
 }  // namespace game

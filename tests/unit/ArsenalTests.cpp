@@ -10,9 +10,12 @@
 #include "TestFramework.hpp"
 #include "engine/audio/AudioMixer.hpp"
 #include "engine/audio/Synth.hpp"
+#include "engine/renderer/Quality.hpp"
 #include "engine/world/LevelLoader.hpp"
 #include "game/GameAudio.hpp"
 #include "game/Hud.hpp"
+#include "game/SpriteArt.hpp"
+#include "game/WeaponSystem.hpp"
 
 namespace {
 
@@ -605,4 +608,131 @@ TEST(damage_and_blast_flashes_tint_the_whole_frame_as_before_within_one_level) {
             CHECK_EQ(red.pixels()[i] >> 24, 0xFFu);
         }
     }
+}
+
+TEST(humanoid_sprites_have_distinct_poses_and_animated_weapons_vary) {
+    const ge::EnemyKind kinds[] = {ge::EnemyKind::Grunt, ge::EnemyKind::Gunner, ge::EnemyKind::Brute,
+                                   ge::EnemyKind::Skitter, ge::EnemyKind::Boss, ge::EnemyKind::Commando};
+    auto image_hash = [](const ge::SpriteImage& img) {
+        std::uint64_t h = 14695981039346656037ull;
+        for (std::uint32_t px : img.pixels) h = (h ^ px) * 1099511628211ull;
+        return h;
+    };
+    for (ge::EnemyKind k : kinds) {
+        std::uint64_t hashes[4]{};
+        for (int p = 0; p < game::SpriteArt::kPoseCount; ++p) {
+            const ge::SpriteImage sp = game::make_humanoid_sprite(k, p);
+            CHECK(!sp.empty());
+            hashes[p] = image_hash(sp);
+        }
+        CHECK(hashes[0] != hashes[1]);  // WalkA != WalkB
+        CHECK(hashes[0] != hashes[2]);  // WalkA != Attack
+        CHECK(hashes[2] != hashes[3]);  // Attack != Hurt
+        const ge::SpriteImage body = game::make_humanoid_corpse(k);
+        CHECK(!body.empty());
+        CHECK(image_hash(body) != hashes[0]);
+    }
+
+    std::uint64_t weapon_sums[4]{};
+    for (int w = 0; w < 4; ++w) {
+        ge::Framebuffer idle(192, 120), recoil(192, 120), reloading(192, 120);
+        game::HudData hd;
+        hd.weapon = w;
+        game::draw_animated_weapon_view(idle, hd);
+        hd.weapon_flash = 0.9;
+        hd.weapon_recoil = 0.9;
+        hd.weapon_slide = 0.8;
+        game::draw_animated_weapon_view(recoil, hd);
+        hd.weapon_flash = 0.0;
+        hd.weapon_recoil = 0.0;
+        hd.reloading = true;
+        hd.reload_fraction = 0.5;
+        game::draw_animated_weapon_view(reloading, hd);
+        weapon_sums[w] = idle.checksum();
+        CHECK(recoil.checksum() != idle.checksum());
+        CHECK(reloading.checksum() != idle.checksum());
+    }
+    for (int i = 0; i < 4; ++i)
+        for (int j = i + 1; j < 4; ++j) CHECK(weapon_sums[i] != weapon_sums[j]);
+}
+
+TEST(alt_fire_commando_scanner_and_menu_quality_controls_work) {
+    // WeaponStepResult sets alt_fired and maximum kick/slide state on alt-fire.
+    game::Weapon standalone;
+    standalone.magazine = 12;
+    standalone.ammo = 12;
+    const game::WeaponStepResult step_alt = game::weapon_step_ex(standalone, false, true, false, 1.0 / 60.0);
+    CHECK(step_alt.fired && step_alt.alt_fired);
+    CHECK_EQ(standalone.ammo, 11);
+    CHECK_NEAR(standalone.recoil, 1.0, 1e-12);
+    CHECK_NEAR(standalone.slide_back, 1.0, 1e-12);
+
+    // GameApplication Alt-Fire (RMB / F): Pistol 3-round burst + Rocket Launcher tri-micro volley + Chaingun overdrive + Shotgun double blast.
+    auto alt_app = app_from(kHall);
+    ge::InputState alt;
+    alt.alt_fire = true;
+    alt_app->fixed_update(alt, 1.0 / 60.0);  // Pistol alt-fire 3-round burst (1 trigger pull, 3 rounds consumed)
+    CHECK_EQ(alt_app->weapon_state(WeaponId::Pistol).ammo, 9);
+    CHECK_EQ(alt_app->shots_fired(), 1u);
+
+    arm(*alt_app, WeaponId::Shotgun);
+    const int sg_before = alt_app->weapon_state(WeaponId::Shotgun).ammo;
+    alt_app->fixed_update(alt, 1.0 / 60.0);  // Double-barrel blast consumes 2 shells when loaded
+    CHECK_EQ(alt_app->weapon_state(WeaponId::Shotgun).ammo, sg_before - 2);
+
+    arm(*alt_app, WeaponId::Chaingun);
+    alt_app->fixed_update(alt, 1.0 / 60.0);  // Overdrive cuts cooldown for faster burst
+    CHECK(alt_app->weapon_state(WeaponId::Chaingun).cooldown < 0.08);
+
+    arm(*alt_app, WeaponId::Launcher);
+    const int rl_before = alt_app->weapon_state(WeaponId::Launcher).ammo;
+    alt_app->fixed_update(alt, 1.0 / 60.0);  // Tri-micro rocket volley splits 1 rocket into 3 micro-rockets
+    CHECK_EQ(alt_app->weapon_state(WeaponId::Launcher).ammo, rl_before - 1);
+    CHECK(alt_app->projectile_count() >= 3u);
+
+    // Commando ('M') spawns, shoots 2-bolt spread, and TacticalScanner activates cleanly:
+    std::string error;
+    auto level = ge::parse_level_text("waves: 1\nmap:\n###############\n#P.........M..#\n#.............#\n###############\n", error);
+    CHECK(level.has_value());
+    if (!level) return;
+    game::GameApplication app(*level);
+    ge::EngineConfig cfg;
+    CHECK(app.initialize(cfg).ok);
+    CHECK_EQ(app.enemy_count(), 1u);
+    CHECK(app.enemy_kind(0) == ge::EnemyKind::Commando);
+
+    ge::InputState scan_in;
+    scan_in.scan = true;
+    app.fixed_update(scan_in, 1.0 / 60.0);
+    CHECK(app.scanner_active());
+
+    int shots = 0;
+    app.events().subscribe<game::EnemyShot>([&](const game::EnemyShot&) { ++shots; });
+    step(app, 25);
+    CHECK(shots >= 2);
+    CHECK(app.projectile_count() >= 2u);
+
+    // Home screen menu allows navigating down to Quality Preset and cycling Low..Ultra with Left/Right.
+    game::GameApplication menu_app(*level);
+    ge::EngineConfig menu_cfg;
+    menu_cfg.start_in_menu = true;
+    CHECK(menu_app.initialize(menu_cfg).ok);
+    CHECK(menu_app.state() == game::GameState::Menu);
+    CHECK(menu_app.quality_preset() == ge::QualityPreset::High);
+
+    ge::InputState down;
+    down.menu_move_y = 1;
+    menu_app.fixed_update(down, 1.0 / 60.0);  // Move to Quality Preset row
+    ge::InputState right;
+    right.menu_move_x = 1;
+    menu_app.fixed_update(right, 1.0 / 60.0);  // High -> Ultra
+    CHECK(menu_app.quality_preset() == ge::QualityPreset::Ultra);
+    CHECK(menu_app.render_settings().bloom);
+    ge::InputState up;
+    up.menu_move_y = -1;
+    menu_app.fixed_update(up, 1.0 / 60.0);  // Back to PLAY CAMPAIGN
+    ge::InputState confirm;
+    confirm.confirm = true;
+    menu_app.fixed_update(confirm, 1.0 / 60.0);
+    CHECK(menu_app.state() == game::GameState::Playing);
 }

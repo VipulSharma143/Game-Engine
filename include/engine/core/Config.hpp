@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "engine/core/Logger.hpp"
+#include "engine/renderer/Quality.hpp"
 
 namespace ge {
 
@@ -65,6 +66,7 @@ struct EngineConfig {
     bool start_in_menu = false;    // show the title screen first (window mode)
     bool list_levels = false;      // print available levels and exit
     bool campaign = false;         // play multi-level campaign order
+    QualityPreset quality = QualityPreset::High;
     std::string window_title = "SORTED Engine";
 };
 

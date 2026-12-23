@@ -48,4 +48,16 @@ void tint(std::uint32_t* px, std::size_t count, const TintParams& p) noexcept {
     scalar::tint_u32(px, count, p.mul16, p.add16);  // the first four words are b, g, r, a
 }
 
+void bloom_add(std::uint32_t* dst, const std::uint32_t* glow, std::size_t count, std::uint32_t scale) noexcept {
+    if (scale > 256u) scale = 256u;
+#if defined(GE_HAVE_ASM)
+    switch (active_fog_kernel()) {
+        case FogKernel::Avx2: ge_bloom_add_avx2(dst, glow, count, scale); return;
+        case FogKernel::Sse2: ge_bloom_add_sse2(dst, glow, count, scale); return;
+        case FogKernel::Scalar: break;
+    }
+#endif
+    scalar::bloom_add(dst, glow, count, scale);
+}
+
 }  // namespace ge::opt

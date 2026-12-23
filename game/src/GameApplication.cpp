@@ -72,6 +72,9 @@ ge::Status GameApplication::initialize(const ge::EngineConfig& config) {
         return ge::Status::failure("player spawn is inside a wall");
     fov_degrees_ = config.fov_degrees;
     player_.mouse_sensitivity = config.mouse_sensitivity;
+    settings_ = ge::quality_preset_settings(config.quality);
+    renderer_.set_settings(settings_);
+    renderer_.set_defer_post_process(true);
     use_textures_ = config.textured;
     if (use_textures_) {
         textures_ = ge::TextureSet::make_procedural(level_.theme);
@@ -98,7 +101,12 @@ void GameApplication::enter_stage(std::size_t index, bool preserve_player) {
     campaign_index_ = index;
     initial_level_ = campaign_[campaign_index_];
     level_ = initial_level_;
+    corpses_.clear();
     doors_.clear();
+    scanner_.clear();
+    walk_bob_ = 0.0;
+    scan_cooldown_ = 0.0;
+    weather_accum_ = 0.0;
     ++map_version_;
     const double sensitivity = player_.mouse_sensitivity;
     if (preserve_player) {
@@ -264,6 +272,7 @@ bool GameApplication::damage_thing(std::size_t combined, int damage, ge::Vec2 wh
         auto* hp = entities_.get<ge::Health>(enemies_[ei]);
         const ge::EnemyKind kind = en->kind;
         en->flash = 1.0;
+        en->hurt_anim = 0.22;
         if (en->state == EnemyState::Idle) en->state = EnemyState::Chase;  // being hurt wakes it up
         hp->current -= damage;
         const bool killed = hp->dead();
@@ -273,10 +282,12 @@ bool GameApplication::damage_thing(std::size_t combined, int damage, ge::Vec2 wh
             const int points = enemy_def(kind).points;
             ++enemy_kills_;
             score_ += points;
+            corpses_.push_back({where, kind, 4.5});
             kill_enemy(ei);
             events_.publish(EnemyKilled{where, points});
-            // Drops: gunners carry ammo, brutes carry health, and every third kill drops health.
+            // Drops: gunners carry ammo, commandos carry armor, boss drops overcharge, every 3rd kill drops health.
             if (kind == ge::EnemyKind::Gunner) place_pickup(ge::PickupKind::Ammo, where);
+            else if (kind == ge::EnemyKind::Commando) place_pickup(ge::PickupKind::Armor, where);
             else if (kind == ge::EnemyKind::Boss) place_pickup(ge::PickupKind::Powerup, where);
             else if (kind == ge::EnemyKind::Brute || enemy_kills_ % 3 == 0) place_pickup(ge::PickupKind::Health, where);
         }
@@ -300,29 +311,113 @@ bool GameApplication::damage_thing(std::size_t combined, int damage, ge::Vec2 wh
     return killed;
 }
 
-void GameApplication::fire_weapon() {
+void GameApplication::set_quality_preset(ge::QualityPreset preset) noexcept {
+    settings_ = ge::quality_preset_settings(preset);
+    renderer_.set_settings(settings_);
+}
+
+void GameApplication::cycle_quality(int delta) noexcept {
+    const int p = ((static_cast<int>(settings_.preset) + delta) % 4 + 4) % 4;
+    set_quality_preset(static_cast<ge::QualityPreset>(p));
+    add_feed(std::string("QUALITY: ") + ge::quality_preset_name(settings_.preset));
+}
+
+void GameApplication::spawn_weather_particles(double dt) {
+    if (settings_.weather_density <= 0.0) return;
+    weather_accum_ += dt * 10.0 * settings_.weather_density;
+    while (weather_accum_ >= 1.0) {
+        weather_accum_ -= 1.0;
+        const double rx = spread_random() * 5.5;
+        const double ry = spread_random() * 5.5;
+        const ge::Vec2 p{player_.position.x + rx, player_.position.y + ry};
+        if (level_.map.is_solid(static_cast<int>(std::floor(p.x)), static_cast<int>(std::floor(p.y)))) continue;
+        ge::Particle m;
+        m.position = p;
+        m.z = 0.28;
+        m.life = 1.6;
+        m.size = 0.032;
+        if (level_.theme == "foundry") {
+            m.color = ge::pack_rgb(255, 145, 55);
+            m.gravity = -0.18;
+            m.glow = true;
+        } else if (level_.theme == "cavern") {
+            m.color = ge::pack_rgb(130, 215, 150);
+            m.gravity = 0.08;
+            m.glow = true;
+        } else {
+            m.color = ge::pack_rgb(175, 215, 255);
+            m.gravity = 0.05;
+        }
+        m.velocity = {spread_random() * 0.2, spread_random() * 0.2};
+        particles_.emit(m);
+    }
+}
+
+void GameApplication::fire_weapon(bool alt_fire) {
     const WeaponDef& def = weapon_def(weapon_id());
     const int dmg_mult = player_.overcharge_timer > 0.0 ? 2 : 1;
     ++shots_;
     alert_timer_ = 0.6;  // gunfire wakes idle enemies
     events_.publish(ShotFired{weapon().ammo, current_weapon_});
 
+    // Brass shell / smoke burst at muzzle.
+    const ge::Vec2 forward = ge::heading_vector(player_.angle);
+    const ge::Vec2 right = ge::right_of(forward);
+    effect_sparks(player_.position + forward * 0.45 + right * 0.14, 0.02, alt_fire ? 4 : 2);
+
     if (def.projectile) {
-        const ge::Vec2 dir = ge::heading_vector(player_.angle);
-        Projectile rocket;
-        rocket.kind = ProjectileKind::Rocket;
-        rocket.position = {player_.position.x + dir.x * 0.4, player_.position.y + dir.y * 0.4};
-        rocket.velocity = {dir.x * def.projectile_speed, dir.y * def.projectile_speed};
-        rocket.damage = def.damage * dmg_mult;
-        rocket.radius = 0.15;
-        rocket.life = 3.0;
-        projectiles_.push_back(rocket);
+        const ge::Vec2 dir = forward;
+        if (alt_fire) {
+            for (double off : {-0.12, 0.0, 0.12}) {
+                const double c = std::cos(off), s = std::sin(off);
+                Projectile rocket;
+                rocket.kind = ProjectileKind::Rocket;
+                rocket.position = {player_.position.x + dir.x * 0.4, player_.position.y + dir.y * 0.4};
+                rocket.velocity = {(dir.x * c - dir.y * s) * (def.projectile_speed * 1.15),
+                                   (dir.x * s + dir.y * c) * (def.projectile_speed * 1.15)};
+                rocket.damage = (def.damage * dmg_mult) / 2;
+                rocket.radius = 0.12;
+                rocket.life = 2.6;
+                projectiles_.push_back(rocket);
+            }
+        } else {
+            Projectile rocket;
+            rocket.kind = ProjectileKind::Rocket;
+            rocket.position = {player_.position.x + dir.x * 0.4, player_.position.y + dir.y * 0.4};
+            rocket.velocity = {dir.x * def.projectile_speed, dir.y * def.projectile_speed};
+            rocket.damage = def.damage * dmg_mult;
+            rocket.radius = 0.15;
+            rocket.life = 3.0;
+            projectiles_.push_back(rocket);
+        }
         return;
     }
 
+    int pellets = def.pellets;
+    double spread = def.spread;
+    int base_dmg = def.damage;
+    if (alt_fire) {
+        if (weapon_id() == WeaponId::Pistol) {
+            // 3-round tactical burst: consumes up to 2 extra loaded rounds.
+            const int extra = std::min(2, weapons_[0].ammo);
+            weapons_[0].ammo -= extra;
+            pellets = 1 + extra;
+            spread = 0.045;
+        } else if (weapon_id() == WeaponId::Shotgun) {
+            // Double-barrel blast: consumes 1 extra loaded shell if available.
+            Weapon& sg = weapons_[1];
+            if (sg.ammo > 0) { --sg.ammo; pellets = 14; spread = 0.17; }
+            else { pellets = 10; spread = 0.14; }
+        } else if (weapon_id() == WeaponId::Chaingun) {
+            pellets = 2;
+            spread = 0.07;
+            weapons_[2].cooldown *= 0.55;
+        }
+    }
+
     bool any_hit = false;
-    for (int pellet = 0; pellet < def.pellets; ++pellet) {
-        const double angle = player_.angle + (def.spread > 0.0 ? spread_random() * def.spread : 0.0);
+    for (int pellet = 0; pellet < pellets; ++pellet) {
+        const double angle = player_.angle + (spread > 0.0 ? spread_random() * spread : 0.0);
         build_shot_targets();  // rebuilt per pellet: a kill reshuffles the lists
         const ShotResult r = hitscan(level_.map, player_.position, angle, shot_scratch_);
         const ge::Vec2 dir = ge::heading_vector(angle);
@@ -336,7 +431,7 @@ void GameApplication::fire_weapon() {
         any_hit = true;
         double scale = 1.0;
         if (def.falloff_range > 0.0) scale = 1.0 + (def.falloff_min - 1.0) * std::min(1.0, r.distance / def.falloff_range);
-        const int damage = std::max(1, static_cast<int>(std::lround(def.damage * scale)) * dmg_mult);
+        const int damage = std::max(1, static_cast<int>(std::lround(base_dmg * scale)) * dmg_mult);
         damage_thing(static_cast<std::size_t>(r.target), damage, shot_scratch_[static_cast<std::size_t>(r.target)].position);
     }
     if (any_hit) {
@@ -513,10 +608,24 @@ void GameApplication::fixed_update(const ge::InputState& input, double dt) {
     for (FeedMessage& m : feed_) m.ttl -= dt;
     while (!feed_.empty() && feed_.front().ttl <= 0.0) feed_.pop_front();
 
+    if (input.quality_cycle) cycle_quality(1);
     switch (state_) {
         case GameState::Menu:
-            if (input.menu_quit) set_state(GameState::Quit);
-            else if (input.confirm) { restart(); set_state(GameState::Playing); }
+            menu_time_ += dt;
+            if (input.menu_quit) { set_state(GameState::Quit); break; }
+            if (menu_controls_) {
+                if (input.confirm || input.menu_move_x != 0) menu_controls_ = false;
+                break;
+            }
+            if (input.menu_move_y != 0) menu_row_ = ((menu_row_ + input.menu_move_y) % 4 + 4) % 4;
+            if (input.menu_move_x != 0 && (menu_row_ == 1 || menu_row_ == 0)) cycle_quality(input.menu_move_x);
+            else if (input.menu_move_x != 0 && menu_row_ == 2) { settings_.reflections = !settings_.reflections; renderer_.set_settings(settings_); }
+            if (input.confirm) {
+                if (menu_row_ == 0) { restart(); set_state(GameState::Playing); }
+                else if (menu_row_ == 1) cycle_quality(1);
+                else if (menu_row_ == 2) { settings_.bloom = !settings_.bloom; renderer_.set_settings(settings_); }
+                else if (menu_row_ == 3) menu_controls_ = true;
+            }
             break;
         case GameState::Playing:
             if (input.pause) { set_state(GameState::Paused); break; }
@@ -524,6 +633,7 @@ void GameApplication::fixed_update(const ge::InputState& input, double dt) {
             break;
         case GameState::Paused:
             if (input.menu_quit) set_state(GameState::Quit);
+            else if (input.menu_move_x != 0) cycle_quality(input.menu_move_x);
             else if (input.pause || input.confirm) set_state(GameState::Playing);
             break;
         case GameState::Intermission:
@@ -547,19 +657,35 @@ void GameApplication::update_playing(const ge::InputState& input, double dt) {
     const ge::Vec2 before = player_.position;
     update_player(player_, input, level_.map, dt);
     player_velocity_ = dt > 0.0 ? ge::Vec2{(player_.position.x - before.x) / dt, (player_.position.y - before.y) / dt} : ge::Vec2{};
+    const double speed = std::hypot(player_velocity_.x, player_velocity_.y);
+    if (speed > 0.1) walk_bob_ += dt * (4.5 + speed * 2.2);
+
     if (input.use) try_use_door();
     if (doors_.step(level_.map, dt)) ++map_version_;
+    scan_cooldown_ = std::max(0.0, scan_cooldown_ - dt);
+    if (input.scan && scan_cooldown_ <= 0.0) {
+        scanner_.trigger(player_.position);
+        scan_cooldown_ = 2.0;
+        add_feed("SCAN PULSE");
+    }
+    scanner_.step(dt);
 
     player_.overcharge_timer = std::max(0.0, player_.overcharge_timer - dt);
     const double weapon_dt = player_.overcharge_timer > 0.0 ? dt * 1.5 : dt;
     handle_weapon_input(input);
     Weapon& in_hand = weapons_[static_cast<std::size_t>(current_weapon_)];
     const bool was_reloading = in_hand.reloading();
-    if (weapon_step(in_hand, input.fire, input.reload, weapon_dt)) fire_weapon();
+    const WeaponStepResult wres = weapon_step_ex(in_hand, input.fire, input.alt_fire, input.reload, weapon_dt);
+    if (wres.fired) fire_weapon(wres.alt_fired);
     if (!was_reloading && weapons_[static_cast<std::size_t>(current_weapon_)].reloading()) events_.publish(ReloadStarted{});
     hit_marker_ = std::max(0.0, hit_marker_ - dt);
     hurt_flash_ = std::max(0.0, hurt_flash_ - dt * 2.5);
     for (double& f : flash_) f = std::max(0.0, f - dt * 5.0);
+    for (std::size_t i = 0; i < corpses_.size();) {
+        corpses_[i].ttl -= dt;
+        if (corpses_[i].ttl <= 0.0) { corpses_[i] = corpses_.back(); corpses_.pop_back(); }
+        else ++i;
+    }
 
     motion_.step(dt, level_.map);
     for (std::size_t i = 0; i < targets_.size(); ++i)
@@ -569,6 +695,7 @@ void GameApplication::update_playing(const ge::InputState& input, double dt) {
     if (state_ != GameState::Playing) return;  // the player died this step
     update_projectiles(dt);
     if (state_ != GameState::Playing) return;
+    spawn_weather_particles(dt);
     particles_.step(dt, level_.map);
     blast_flash_ = std::max(0.0, blast_flash_ - dt * 2.2);
     anim_time_ += dt;
@@ -598,7 +725,9 @@ void GameApplication::update_playing(const ge::InputState& input, double dt) {
 }
 
 void GameApplication::render(ge::Framebuffer& target) {
-    const ge::Camera cam = camera_for(player_, fov_degrees_);
+    const ge::Camera cam = state_ == GameState::Menu
+                               ? ge::Camera::from_angle(player_.position, level_.spawn_angle + menu_time_ * 0.28, fov_degrees_)
+                               : camera_for(player_, fov_degrees_);
     lights_.clear();
     for (const ge::LightSpawn& l : level_.lights)
         lights_.push_back({l.position, 4.8, 0.85, 0xFFFFB860u, l.position.x * 1.7 + l.position.y, 0.22});
@@ -616,10 +745,21 @@ void GameApplication::render(ge::Framebuffer& target) {
             if (t) lights_.push_back({t->position, 4.0, 0.75, 0xFFFF4040u, anim_time_, 0.15});
         }
     }
-    renderer_.set_lights(lights_, anim_time_);
+    const double t_clk = state_ == GameState::Menu ? menu_time_ : anim_time_;
+    renderer_.set_lights(lights_, t_clk);
+    renderer_.set_scanner(scanner_.active() ? &scanner_ : nullptr);
+    renderer_.set_settings(settings_);
     renderer_.render(level_.map, cam, target);
 
     sprites_.clear();
+    for (const Corpse& c : corpses_) {
+        ge::Sprite s;
+        s.position = c.position;
+        s.size = 0.28;
+        s.image = &art_.corpse[static_cast<int>(c.kind) % ge::kEnemyKindCount];
+        s.light = std::min(1.0, c.ttl * 0.5);
+        sprites_.push_back(s);
+    }
     for (std::size_t i = 0; i < targets_.size(); ++i) {
         const auto* hp = entities_.get<ge::Health>(targets_[i]);
         const double t = hp ? static_cast<double>(hp->current) / static_cast<double>(hp->max) : 1.0;
@@ -628,34 +768,39 @@ void GameApplication::render(ge::Framebuffer& target) {
         sprites_.push_back({motion_.position(i), kTargetRadius * 2.5,
                             ge::pack_rgb(lerp(255, 60), lerp(120, 220), lerp(40, 230)), flash_[i]});
     }
-    const int walk_frame = static_cast<int>(anim_time_ * 4.0) & 1;
+    const int walk_frame = static_cast<int>(anim_time_ * 4.5) & 1;
     for (ge::Entity e : enemies_) {
         const auto* t = entities_.get<ge::Transform>(e);
         const auto* en = entities_.get<Enemy>(e);
+        int pose = en->state == EnemyState::Idle ? 0 : walk_frame;
+        if (en->hurt_anim > 0.0 || en->flash > 0.45) pose = 3;
+        else if (en->attack_anim > 0.0 || en->state == EnemyState::Attack) pose = 2;
         ge::Sprite s;
         s.position = t->position;
         s.size = enemy_def(en->kind).height;
-        s.image = &art_.enemy[static_cast<int>(en->kind)][en->state == EnemyState::Idle ? 0 : walk_frame];
+        s.image = &art_.enemy[static_cast<int>(en->kind) % ge::kEnemyKindCount][pose];
         s.flash = en->flash;
-        s.light = en->state == EnemyState::Idle ? 0.6 : 1.0;  // sleeping enemies look dim, hunting ones bright
+        const bool scanned = scanner_.reveals(t->position);
+        s.light = scanned ? 1.5 : (en->state == EnemyState::Idle ? 0.65 : 1.05);
         sprites_.push_back(s);
     }
     for (ge::Entity e : pickups_) {
         const auto* t = entities_.get<ge::Transform>(e);
         const auto* pk = entities_.get<Pickup>(e);
-        if (const ge::SpriteImage* icon = art_.pickup_icon(pk->kind)) {  // weapons: a picture that hovers
+        if (const ge::SpriteImage* icon = art_.pickup_icon(pk->kind)) {  // picture that hovers
             ge::Sprite s;
             s.position = t->position;
-            s.size = 0.3;
+            s.size = 0.34;
             s.image = icon;
             s.z = 0.12 + 0.03 * std::sin(anim_time_ * 3.0);
+            if (scanner_.reveals(t->position)) s.light = 1.4;
             sprites_.push_back(s);
             continue;
         }
         const std::uint32_t colour = pk->kind == ge::PickupKind::Health ? ge::pack_rgb(60, 230, 90)
                                      : pk->kind == ge::PickupKind::Ammo ? ge::pack_rgb(240, 210, 60)
                                                                          : ge::pack_rgb(80, 160, 255);
-        sprites_.push_back({t->position, 0.34, colour, 0.0, true});
+        sprites_.push_back({t->position, 0.34, colour, scanner_.reveals(t->position) ? scanner_.alpha() * 0.7 : 0.0, true});
     }
     for (const Projectile& p : projectiles_) {
         ge::Sprite s;
@@ -666,7 +811,9 @@ void GameApplication::render(ge::Framebuffer& target) {
         sprites_.push_back(s);
     }
     particles_.append_sprites(sprites_);
-    ge::draw_sprites(cam, renderer_.depth(), sprites_, target, sprite_scratch_);
+    const ge::SpriteRenderOptions spr_opts{settings_.reflections, settings_.reflection_strength};
+    ge::draw_sprites(cam, renderer_.depth(), sprites_, target, sprite_scratch_, spr_opts);
+    if (use_textures_) renderer_.apply_post_process(target);
     if (hurt_flash_ > 0.0) tint_red(target, hurt_flash_);
     if (blast_flash_ > 0.0) tint_warm(target, blast_flash_);
 
@@ -686,6 +833,10 @@ void GameApplication::render(ge::Framebuffer& target) {
     hud.reloading = in_hand.reloading();
     hud.reload_fraction = hud.reloading ? 1.0 - in_hand.reload_left / in_hand.reload_time : 0.0;
     hud.weapon_flash = in_hand.flash;
+    hud.weapon_recoil = in_hand.recoil;
+    hud.weapon_slide = in_hand.slide_back;
+    hud.weapon_spin = in_hand.spin_angle;
+    hud.walk_bob = walk_bob_;
     hud.hit_marker = hit_marker_ > 0.0 ? 1.0 : 0.0;
     hud.score = score_;
     hud.wave = wave_;
@@ -696,6 +847,12 @@ void GameApplication::render(ge::Framebuffer& target) {
     hud.fps = frame_ms_ > 0.0 ? 1000.0 / frame_ms_ : 0.0;
     hud.entities = entities_.size();
     hud.backend = ge::opt::fog_kernel_name(ge::opt::active_fog_kernel());
+    hud.quality_name = ge::quality_preset_name(settings_.preset);
+    hud.reflections_on = settings_.reflections;
+    hud.bloom_on = settings_.bloom;
+    hud.scan_active = scanner_.active();
+    hud.menu_row = menu_row_;
+    hud.menu_controls = menu_controls_;
     hud.level_name = level_.name.c_str();
     hud.health = player_.health;
     hud.max_health = player_.max_health;
@@ -710,12 +867,16 @@ void GameApplication::render(ge::Framebuffer& target) {
     hud.targets_left = static_cast<int>(targets_.size() + enemies_.size());
     for (const FeedMessage& m : feed_) hud.feed.push_back(m.text);
 
-    draw_weapon_view(target, in_hand.flash, in_hand.reloading(), current_weapon_);
+    if (state_ == GameState::Menu) {
+        draw_menu_screen(target, hud);
+        return;
+    }
+
+    draw_animated_weapon_view(target, hud);
     draw_hud(target, hud);
 
     switch (state_) {
-        case GameState::Menu: draw_menu_screen(target, hud); break;
-        case GameState::Paused: draw_pause_screen(target); break;
+        case GameState::Paused: draw_pause_screen(target, hud); break;
         case GameState::Intermission:
             hud.shots = shots_;
             hud.hits = hits_;

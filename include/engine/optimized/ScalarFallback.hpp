@@ -167,4 +167,22 @@ inline void tint_u32(std::uint32_t* px, std::size_t count, const std::uint16_t* 
     }
 }
 
+// Additive bloom blend: dst[i] = min(255, dst[i] + ((glow[i] * scale) >> 8)) per byte channel (`scale` in [0, 256]).
+inline void bloom_add(std::uint32_t* dst, const std::uint32_t* glow, std::size_t count, std::uint32_t scale) noexcept {
+    if (scale > 256u) scale = 256u;
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::uint32_t d = dst[i];
+        const std::uint32_t g = glow[i];
+        std::uint32_t out = 0;
+        for (unsigned shift = 0; shift < 32; shift += 8) {
+            const std::uint32_t dc = (d >> shift) & 0xFFu;
+            const std::uint32_t gc = (g >> shift) & 0xFFu;
+            std::uint32_t v = dc + ((gc * scale) >> 8);
+            if (v > 255u) v = 255u;
+            out |= v << shift;
+        }
+        dst[i] = out;
+    }
+}
+
 }  // namespace ge::scalar

@@ -85,4 +85,101 @@ GE_FUNC ge_tint_avx2
     vzeroupper
     ret
 
+; ======================================================================================
+; Additive bloom blend:
+;   dst[i] = min(255, dst[i] + ((glow[i] * min(256, scale)) >> 8)) per byte channel
+; void ge_bloom_add_sse2(uint32_t* dst, const uint32_t* glow, size_t count, uint32_t scale)
+; void ge_bloom_add_avx2(uint32_t* dst, const uint32_t* glow, size_t count, uint32_t scale)
+; ======================================================================================
+GE_FUNC ge_bloom_add_sse2
+    cmp         A4D, 256
+    jbe         .scale_ok
+    mov         A4D, 256
+.scale_ok:
+    movd        xmm4, A4D
+    pshuflw     xmm4, xmm4, 0
+    punpcklqdq  xmm4, xmm4                  ; scale in all 8 words
+    pxor        xmm3, xmm3
+.loop4:
+    cmp         A3, 4
+    jb          .tail
+    movdqu      xmm0, [A2]
+    movdqa      xmm1, xmm0
+    punpcklbw   xmm0, xmm3
+    punpckhbw   xmm1, xmm3
+    pmullw      xmm0, xmm4
+    pmullw      xmm1, xmm4
+    psrlw       xmm0, 8
+    psrlw       xmm1, 8
+    packuswb    xmm0, xmm1
+    movdqu      xmm2, [A1]
+    paddusb     xmm2, xmm0
+    movdqu      [A1], xmm2
+    add         A1, 16
+    add         A2, 16
+    sub         A3, 4
+    jmp         .loop4
+.tail:
+    test        A3, A3
+    jz          .done
+    movd        xmm0, [A2]
+    punpcklbw   xmm0, xmm3
+    pmullw      xmm0, xmm4
+    psrlw       xmm0, 8
+    packuswb    xmm0, xmm0
+    movd        xmm2, [A1]
+    paddusb     xmm2, xmm0
+    movd        [A1], xmm2
+    add         A1, 4
+    add         A2, 4
+    dec         A3
+    jmp         .tail
+.done:
+    ret
+
+GE_FUNC ge_bloom_add_avx2
+    cmp         A4D, 256
+    jbe         .scale_ok
+    mov         A4D, 256
+.scale_ok:
+    vmovd       xmm4, A4D
+    vpbroadcastw ymm4, xmm4                 ; scale in all 16 words
+    vpxor       ymm3, ymm3, ymm3
+.loop8:
+    cmp         A3, 8
+    jb          .tail
+    vmovdqu     ymm0, [A2]
+    vpunpcklbw  ymm1, ymm0, ymm3
+    vpunpckhbw  ymm0, ymm0, ymm3
+    vpmullw     ymm1, ymm1, ymm4
+    vpmullw     ymm0, ymm0, ymm4
+    vpsrlw      ymm1, ymm1, 8
+    vpsrlw      ymm0, ymm0, 8
+    vpackuswb   ymm0, ymm1, ymm0
+    vmovdqu     ymm2, [A1]
+    vpaddusb    ymm2, ymm2, ymm0
+    vmovdqu     [A1], ymm2
+    add         A1, 32
+    add         A2, 32
+    sub         A3, 8
+    jmp         .loop8
+.tail:
+    test        A3, A3
+    jz          .done
+    vmovd       xmm0, [A2]
+    vpunpcklbw  xmm0, xmm0, xmm3
+    vpmullw     xmm0, xmm0, xmm4
+    vpsrlw      xmm0, xmm0, 8
+    vpackuswb   xmm0, xmm0, xmm0
+    vmovd       xmm2, [A1]
+    vpaddusb    xmm2, xmm2, xmm0
+    vmovd       [A1], xmm2
+    add         A1, 4
+    add         A2, 4
+    dec         A3
+    jmp         .tail
+.done:
+    vzeroupper
+    ret
+
 GE_END

@@ -392,8 +392,11 @@ TEST(citadel_level_parses_with_boss_lights_secrets_armor_and_powerup) {
     CHECK(citadel.has_value());
     if (!citadel) return;
     CHECK(!citadel->lights.empty());
-    bool has_boss = false, has_armor = false, has_powerup = false, has_secret = false;
-    for (const auto& e : citadel->enemy_spawns) has_boss |= (e.kind == ge::EnemyKind::Boss);
+    bool has_boss = false, has_commando = false, has_armor = false, has_powerup = false, has_secret = false;
+    for (const auto& e : citadel->enemy_spawns) {
+        has_boss |= (e.kind == ge::EnemyKind::Boss);
+        has_commando |= (e.kind == ge::EnemyKind::Commando);
+    }
     for (const auto& p : citadel->pickups) {
         has_armor |= (p.kind == ge::PickupKind::Armor);
         has_powerup |= (p.kind == ge::PickupKind::Powerup);
@@ -401,5 +404,5 @@ TEST(citadel_level_parses_with_boss_lights_secrets_armor_and_powerup) {
     for (int y = 0; y < citadel->map.height(); ++y)
         for (int x = 0; x < citadel->map.width(); ++x)
             has_secret |= (citadel->map.cell(x, y) == ge::kSecretWallId);
-    CHECK(has_boss && has_armor && has_powerup && has_secret);
+    CHECK(has_boss && has_commando && has_armor && has_powerup && has_secret);
 }

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(SORTED VERSION 0.5.0 DESCRIPTION "SORTED: a small C++20/NASM raycasting game engine" LANGUAGES CXX)
+project(SORTED VERSION 0.6.0 DESCRIPTION "SORTED: a small C++20/NASM raycasting game engine" LANGUAGES CXX)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
@@ -59,8 +59,10 @@ add_library(ge_engine STATIC
   engine/renderer/Camera.cpp
   engine/renderer/Framebuffer.cpp
   engine/renderer/Lighting.cpp
+  engine/renderer/PostProcess.cpp
   engine/renderer/Raycaster.cpp
   engine/renderer/Renderer.cpp
+  engine/renderer/Scanner.cpp
   engine/renderer/SpriteRenderer.cpp
   engine/renderer/Particles.cpp
   engine/renderer/SpriteImage.cpp
@@ -97,7 +99,9 @@ add_library(ge_game STATIC
   game/src/SpriteArt.cpp
   game/src/Hud.cpp
   game/src/GameAudio.cpp
+  game/src/HumanoidArt.cpp
   game/src/PlayerController.cpp
+  game/src/WeaponRenderer.cpp
   game/src/WeaponSystem.cpp)
 add_library(ge::game ALIAS ge_game)
 target_include_directories(ge_game PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/game/include")
@@ -138,6 +142,7 @@ if(GE_BUILD_TESTS)
 endif()
 if(GE_BUILD_TOOLS)
   add_subdirectory(tools/benchmark-runner)
+  add_subdirectory(tools/sorted-studio)
 endif()
 include(Packaging)
 include(Sorted)

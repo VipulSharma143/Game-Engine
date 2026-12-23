@@ -12,87 +12,24 @@ namespace game {
 namespace {
 
 void fill_rect(ge::Framebuffer& fb, int x0, int y0, int x1, int y1, std::uint32_t c) {
-    for (int y = y0; y < y1; ++y)
-        for (int x = x0; x < x1; ++x) fb.set_pixel(x, y, c);
+    for (int y = std::max(0, y0); y < std::min(fb.height(), y1); ++y)
+        for (int x = std::max(0, x0); x < std::min(fb.width(), x1); ++x) fb.set_pixel(x, y, c);
 }
 
-void fill_disc(ge::Framebuffer& fb, int cx, int cy, int r, std::uint32_t c) {
-    for (int y = -r; y <= r; ++y)
-        for (int x = -r; x <= r; ++x)
-            if (x * x + y * y <= r * r) fb.set_pixel(cx + x, cy + y, c);
+void panel_box(ge::Framebuffer& fb, int x0, int y0, int x1, int y1, std::uint32_t border) {
+    for (int y = std::max(0, y0); y < std::min(fb.height(), y1); ++y) {
+        for (int x = std::max(0, x0); x < std::min(fb.width(), x1); ++x) {
+            const std::uint32_t bg = fb.pixel(x, y);
+            fb.set_pixel(x, y, ge::pack_rgb((ge::red_of(bg) * 55u) >> 8, (ge::green_of(bg) * 65u) >> 8, (ge::blue_of(bg) * 85u) >> 8));
+        }
+    }
+    fill_rect(fb, x0, y0, x1, y0 + 1, border);
+    fill_rect(fb, x0, y1 - 1, x1, y1, border);
+    fill_rect(fb, x0, y0, x0 + 1, y1, border);
+    fill_rect(fb, x1 - 1, y0, x1, y1, border);
 }
 
 }  // namespace
-
-void draw_weapon_view(ge::Framebuffer& fb, double flash, bool reloading, int weapon) {
-    const int w = fb.width(), h = fb.height();
-    const int cx = w / 2;
-    const std::uint32_t metal = ge::pack_rgb(70, 72, 80), light = ge::pack_rgb(120, 124, 135), dark = ge::pack_rgb(55, 57, 64);
-    const std::uint32_t flash_outer = ge::pack_rgb(255, 210, 90), flash_inner = ge::pack_rgb(255, 255, 220);
-    switch (weapon) {
-        case 1: {  // shotgun: two fat barrels over a wooden pump grip
-            const int kick = static_cast<int>(flash * 12.0) + (reloading ? 18 : 0);
-            const int base = h + kick;
-            fill_rect(fb, cx - 18, base - 22, cx + 18, h, ge::pack_rgb(120, 78, 42));            // wooden stock
-            fill_rect(fb, cx - 18, base - 22, cx + 18, base - 20, ge::pack_rgb(170, 120, 70));
-            fill_rect(fb, cx - 14, base - 46, cx - 2, base - 22, dark);                           // left barrel
-            fill_rect(fb, cx + 2, base - 46, cx + 14, base - 22, dark);                           // right barrel
-            fill_rect(fb, cx - 14, base - 46, cx - 12, base - 22, light);
-            fill_rect(fb, cx + 2, base - 46, cx + 4, base - 22, light);
-            fill_rect(fb, cx - 16, base - 32, cx + 16, base - 26, metal);                         // pump band
-            if (flash > 0.4) {
-                fill_disc(fb, cx - 8, base - 50, 10, flash_outer);
-                fill_disc(fb, cx + 8, base - 50, 10, flash_outer);
-                fill_disc(fb, cx, base - 52, 8, flash_inner);
-            }
-            break;
-        }
-        case 2: {  // chaingun: a bundle of barrels that shakes while firing
-            const int shake = flash > 0.3 ? static_cast<int>(flash * 4.0) % 2 : 0;
-            const int base = h + (reloading ? 18 : 0);
-            fill_rect(fb, cx - 16, base - 20, cx + 16, h, metal);
-            fill_rect(fb, cx - 16, base - 20, cx + 16, base - 18, light);
-            for (int b = 0; b < 3; ++b) {
-                const int bx = cx - 12 + b * 9 + shake;
-                fill_rect(fb, bx, base - 44, bx + 6, base - 20, b % 2 ? dark : ge::pack_rgb(90, 92, 102));
-                fill_rect(fb, bx, base - 44, bx + 2, base - 20, light);
-            }
-            fill_rect(fb, cx - 16, base - 34, cx + 16, base - 30, ge::pack_rgb(200, 120, 40));    // orange ring
-            if (flash > 0.3) {
-                fill_disc(fb, cx + shake * 3 - 3, base - 48, 5, flash_outer);
-                fill_disc(fb, cx + shake * 3 + 3, base - 49, 3, flash_inner);
-            }
-            break;
-        }
-        case 3: {  // rocket launcher: a wide tube on the shoulder
-            const int kick = static_cast<int>(flash * 8.0) + (reloading ? 16 : 0);
-            const int base = h + kick;
-            fill_rect(fb, cx - 20, base - 36, cx + 20, h, ge::pack_rgb(60, 80, 62));              // green tube
-            fill_rect(fb, cx - 20, base - 36, cx + 20, base - 33, ge::pack_rgb(110, 140, 112));
-            fill_rect(fb, cx - 16, base - 44, cx + 16, base - 36, dark);                          // muzzle ring
-            fill_rect(fb, cx - 10, base - 44, cx + 10, base - 40, ge::pack_rgb(20, 20, 24));      // dark opening
-            fill_rect(fb, cx - 20, base - 20, cx + 20, base - 17, ge::pack_rgb(200, 60, 50));     // red band
-            if (flash > 0.5) {
-                fill_disc(fb, cx, base - 48, 13, ge::pack_rgb(255, 150, 50));
-                fill_disc(fb, cx, base - 48, 7, flash_inner);
-            }
-            break;
-        }
-        default: {  // pistol
-            const int kick = static_cast<int>(flash * 6.0) + (reloading ? 14 : 0);
-            const int base = h + kick;
-            fill_rect(fb, cx - 14, base - 22, cx + 14, h, metal);                                  // body
-            fill_rect(fb, cx - 14, base - 22, cx + 14, base - 20, light);                          // top highlight
-            fill_rect(fb, cx - 4, base - 40, cx + 4, base - 22, dark);                             // barrel
-            fill_rect(fb, cx - 4, base - 40, cx - 2, base - 22, ge::pack_rgb(100, 104, 114));
-            if (flash > 0.6) {  // muzzle flash
-                fill_disc(fb, cx, base - 44, 7, flash_outer);
-                fill_disc(fb, cx, base - 44, 3, flash_inner);
-            }
-            break;
-        }
-    }
-}
 
 void draw_hud(ge::Framebuffer& fb, const HudData& d) {
     const int w = fb.width(), h = fb.height();
@@ -192,10 +129,13 @@ void draw_hud(ge::Framebuffer& fb, const HudData& d) {
         fy += 10;
     }
 
+    if (d.scan_active) {
+        ge::draw_text_shadowed(fb, (w - ge::text_width("SCAN PULSE ACTIVE")) / 2, 24, "SCAN PULSE ACTIVE", ge::pack_rgb(90, 240, 255));
+    }
     if (d.debug) {
         std::snprintf(buf, sizeof buf, "FPS %.0f  %.1f MS", d.fps, d.frame_ms);
         ge::draw_text_shadowed(fb, w - ge::text_width(buf) - 4, 16, buf, ge::pack_rgb(120, 255, 120));
-        std::snprintf(buf, sizeof buf, "ENTITIES %zu", d.entities);
+        std::snprintf(buf, sizeof buf, "ENTITIES %zu  %s", d.entities, d.quality_name);
         ge::draw_text_shadowed(fb, w - ge::text_width(buf) - 4, 26, buf, ge::pack_rgb(120, 255, 120));
         std::snprintf(buf, sizeof buf, "FOG: %s", d.backend);
         ge::draw_text_shadowed(fb, w - ge::text_width(buf) - 4, 36, buf, ge::pack_rgb(120, 255, 120));
@@ -217,24 +157,66 @@ void centered(ge::Framebuffer& fb, int y, const std::string& text, std::uint32_t
 }  // namespace
 
 void draw_menu_screen(ge::Framebuffer& fb, const HudData& d) {
-    dim(fb, 45);
-    const int h = fb.height();
-    centered(fb, h / 5, "FUNKSHOT", ge::pack_rgb(250, 220, 90), 3);
-    centered(fb, h / 5 + 32, "TARGET RANGE", ge::pack_rgb(235, 235, 235), 2);
-    centered(fb, h / 2 - 4, std::string("LEVEL: ") + d.level_name, ge::pack_rgb(190, 230, 255));
-    char buf[48];
-    std::snprintf(buf, sizeof buf, "CLEAR %d WAVES TO WIN", d.waves_to_win);
-    centered(fb, h / 2 + 8, buf, ge::pack_rgb(190, 230, 255));
-    centered(fb, h * 3 / 4 - 6, "PRESS ENTER OR CLICK TO START", ge::pack_rgb(120, 255, 120));
-    centered(fb, h * 3 / 4 + 6, "Q QUIT", ge::pack_rgb(200, 200, 200));
+    const int w = fb.width(), h = fb.height();
+    const std::uint32_t gold = ge::pack_rgb(250, 220, 90);
+    const std::uint32_t cyan = ge::pack_rgb(110, 230, 255);
+    const std::uint32_t white = ge::pack_rgb(238, 240, 245);
+    const std::uint32_t muted = ge::pack_rgb(165, 175, 190);
+
+    // Translucent glass panel over the live orbiting 3D showcase backdrop.
+    const int pw = std::min(w - 24, 256), ph = std::min(h - 16, 166);
+    const int px = (w - pw) / 2, py = (h - ph) / 2;
+    panel_box(fb, px, py, px + pw, py + ph, gold);
+    fill_rect(fb, px + 8, py + 40, px + pw - 8, py + 41, cyan);
+
+    centered(fb, py + 10, "FUNKSHOT", gold, 3);
+    centered(fb, py + 31, "SORTED ENGINE SHOWCASE", cyan, 1);
+
+    if (d.menu_controls) {
+        centered(fb, py + 50, "WASD / ARROWS : MOVE   MOUSE : LOOK", white);
+        centered(fb, py + 62, "LMB / SPACE : FIRE   RMB / F : ALT-FIRE", white);
+        centered(fb, py + 74, "1-4 / WHEEL : WEAPONS   R : RELOAD", white);
+        centered(fb, py + 86, "E : DOORS & SECRETS   V : SCAN PULSE", white);
+        centered(fb, py + 98, "F6 : CYCLE GRAPHICS QUALITY", white);
+        centered(fb, py + ph - 18, "PRESS ENTER OR LEFT/RIGHT TO RETURN", gold);
+        return;
+    }
+
+    char stage_line[64];
+    std::snprintf(stage_line, sizeof stage_line, "STAGE %d/%d: %s (%d WAVES)", d.stage, d.stage_count, d.level_name, d.waves_to_win);
+    centered(fb, py + 46, stage_line, muted);
+
+    const std::string items[4] = {
+        "PLAY CAMPAIGN",
+        std::string("GRAPHICS: < ") + d.quality_name + " >",
+        std::string("REFLECTIONS: ") + (d.reflections_on ? "ON" : "OFF") + (d.bloom_on ? "  BLOOM: ON" : "  BLOOM: OFF"),
+        "CONTROLS & ARSENAL",
+    };
+    for (int i = 0; i < 4; ++i) {
+        const int ry = py + 64 + i * 16;
+        const bool sel = (i == d.menu_row);
+        if (sel) fill_rect(fb, px + 14, ry - 2, px + pw - 14, ry + 10, ge::pack_rgb(45, 65, 95));
+        centered(fb, ry, sel ? ("> " + items[i] + " <") : items[i], sel ? gold : white);
+    }
+    centered(fb, py + ph - 22, "UP/DOWN SELECT  ENTER CONFIRM  Q QUIT", cyan);
+    centered(fb, py + ph - 12, "LEFT/RIGHT CHANGE QUALITY PRESET", muted);
 }
 
 void draw_pause_screen(ge::Framebuffer& fb) {
-    dim(fb, 40);
-    const int h = fb.height();
-    centered(fb, h / 3, "PAUSED", ge::pack_rgb(250, 220, 90), 3);
-    centered(fb, h / 2 + 8, "ESC OR ENTER RESUME", ge::pack_rgb(235, 235, 235));
-    centered(fb, h / 2 + 20, "Q QUIT", ge::pack_rgb(200, 200, 200));
+    HudData d;
+    draw_pause_screen(fb, d);
+}
+
+void draw_pause_screen(ge::Framebuffer& fb, const HudData& d) {
+    dim(fb, 42);
+    const int w = fb.width(), h = fb.height();
+    const int pw = std::min(w - 24, 224), ph = 98;
+    const int px = (w - pw) / 2, py = (h - ph) / 2;
+    panel_box(fb, px, py, px + pw, py + ph, ge::pack_rgb(250, 220, 90));
+    centered(fb, py + 10, "PAUSED", ge::pack_rgb(250, 220, 90), 3);
+    centered(fb, py + 44, std::string("QUALITY (F6 / <- ->): ") + d.quality_name, ge::pack_rgb(110, 230, 255));
+    centered(fb, py + 60, "ESC OR ENTER RESUME", ge::pack_rgb(235, 235, 235));
+    centered(fb, py + 74, "Q QUIT", ge::pack_rgb(200, 200, 200));
 }
 
 void draw_intermission_screen(ge::Framebuffer& fb, const HudData& d) {

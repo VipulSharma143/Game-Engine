@@ -102,6 +102,8 @@ Status apply_settings_text(std::string_view text, EngineConfig& config) {
             working.capture_mouse = b;
         } else if (key == "level") {
             working.level = std::string(value);
+        } else if (key == "quality") {
+            if (!parse_quality_preset(value, working.quality)) return err("quality must be low, medium, high or ultra");
         } else {
             return err("unknown setting '" + key + "'");
         }

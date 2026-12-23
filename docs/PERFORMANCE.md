@@ -99,3 +99,19 @@ Measured on Windows x64 (`MinGW-w64 GCC 16.2.0` Release, `NASM 3.02`, `ge-bench 
 
 All three kernels (`Scalar`, `SSE2`, `AVX2`) produce bit-identical pixels (`results identical` in `ge-bench` and verified across lengths `0–70` and 4 unaligned offsets in `assembly_span_kernels`). Dynamic lighting (`PointLight`) runs only when `Renderer::set_lights` is given a non-empty span; when empty, zero extra work is executed.
 
+## Post-processing (`bloom_add`), quality presets, and Windows x64 benchmarks (2026-12-23)
+
+Added `ge::PostProcess` (separable half-res bright-pass blur + `opt::bloom_add` SSE2/AVX2 combine + ACES filmic tone LUT + radial vignette) and `QualityPreset` (`LOW`, `MEDIUM`, `HIGH`, `ULTRA`). All `PostProcess` working buffers (`half_a_`, `half_b_`, `bloom_full_`, `vignette_`) resize once and reuse storage with zero per-frame allocations.
+
+Measured on Windows x64 (`MinGW-w64 GCC 16.2.0` Release, `NASM 3.02`) across `ge-bench --frames 200` (640x400) and `sorted-studio --benchmark-presets --frames 30` (320x200):
+
+| Tool & Metric | Scalar / Preset | NASM / Per-Pass Breakdown |
+| --- | --- | --- |
+| `ge-bench` `bloom_add` (640x400) | 1,179,670.5 ns (1.00x) | SSE2: 156,851.0 ns (**7.52x**), AVX2: 106,953.0 ns (**11.03x**) |
+| `ge-bench` `tint` (640x400) | 1,214,161.0 ns (1.00x) | SSE2: 145,562.0 ns (8.34x), AVX2: 128,851.0 ns (9.42x) |
+| `ge-bench` `floor` / `sprite` (640 px) | 7753.4 ns / 4287.6 ns | AVX2: 2598.4 ns (2.98x) / 2050.9 ns (2.09x; SSE2 2.29x) |
+| `sorted-studio` `LOW` (320x200) | 1.460 ms total | `floor` 1.097 \| `walls` 0.363 \| `refl` 0.000 \| `postfx` 0.000 ms |
+| `sorted-studio` `MEDIUM` (320x200) | 2.378 ms total | `floor` 1.256 \| `walls` 0.864 \| `refl` 0.000 \| `postfx` 0.257 ms |
+| `sorted-studio` `HIGH` (320x200) | 2.772 ms total | `floor` 1.437 \| `walls` 0.974 \| `refl` 0.075 \| `postfx` 0.286 ms |
+| `sorted-studio` `ULTRA` (320x200) | 3.817 ms total | `floor` 1.290 \| `walls` 0.895 \| `refl` 0.074 \| `postfx` 1.558 ms |
+

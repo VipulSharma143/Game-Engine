@@ -7,7 +7,7 @@ map:
 eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
 e..O.......e....U....e......O..e
 e..S..E....D.........D...G.....e
-e..........e..O...O..e.........e
+e..........e..O...O..e.....M...e
 e.P..A.....e.........e.....K...e
 eeeeee=eeeee.........eeeeeDeeeee
 e....R.....e...eee...e.........e

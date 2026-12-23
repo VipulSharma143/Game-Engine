@@ -3,8 +3,14 @@
 #include "TestFramework.hpp"
 #include "engine/renderer/Camera.hpp"
 #include "engine/renderer/Framebuffer.hpp"
+#include "engine/renderer/PostProcess.hpp"
+#include "engine/renderer/Quality.hpp"
 #include "engine/renderer/Raycaster.hpp"
 #include "engine/renderer/Renderer.hpp"
+#include "engine/renderer/Scanner.hpp"
+#include "engine/renderer/SpriteImage.hpp"
+#include "engine/renderer/SpriteRenderer.hpp"
+#include "engine/renderer/Texture.hpp"
 #include "engine/world/World.hpp"
 
 namespace {
@@ -187,4 +193,84 @@ TEST(renderer_handles_tiny_and_empty_targets) {
     ge::Framebuffer tiny(1, 1);
     r.render(ge::test_level().map, ge::Camera::from_angle({1.5, 1.5}, 0.0, 66.0), tiny);
     CHECK_EQ(r.depth().size(), 1u);
+}
+
+TEST(quality_presets_post_process_and_reflections_behave_deterministically) {
+    const ge::RenderSettings low = ge::quality_preset_settings(ge::QualityPreset::Low);
+    const ge::RenderSettings med = ge::quality_preset_settings(ge::QualityPreset::Medium);
+    const ge::RenderSettings high = ge::quality_preset_settings(ge::QualityPreset::High);
+    const ge::RenderSettings ultra = ge::quality_preset_settings(ge::QualityPreset::Ultra);
+    CHECK(!low.reflections && !low.tonemap && !low.bloom);
+    CHECK(!med.reflections && med.tonemap && !med.bloom);
+    CHECK(high.reflections && high.contact_ao && high.normal_shading && !high.bloom);
+    CHECK(ultra.reflections && ultra.bloom && ultra.reflection_strength > high.reflection_strength);
+
+    const ge::GridMap room = make_room();
+    const ge::TextureSet tex = ge::TextureSet::make_procedural();
+    const ge::Camera cam = ge::Camera::from_angle({3.5, 3.5}, 0.4, 66.0);
+    auto render_sum = [&](const ge::RenderSettings& s, ge::RenderTimings* out_t = nullptr) {
+        ge::Framebuffer fb(128, 80);
+        ge::Renderer r;
+        r.set_textures(&tex);
+        r.set_settings(s);
+        r.set_profiling(out_t != nullptr);
+        r.render(room, cam, fb);
+        if (out_t) *out_t = r.timings();
+        return fb.checksum();
+    };
+    ge::RenderTimings t_ultra;
+    const std::uint64_t sum_low = render_sum(low);
+    const std::uint64_t sum_high = render_sum(high);
+    const std::uint64_t sum_ultra = render_sum(ultra, &t_ultra);
+    CHECK(sum_low != sum_high);
+    CHECK(sum_high != sum_ultra);
+    CHECK_EQ(sum_ultra, render_sum(ultra));
+    CHECK(t_ultra.total_ms >= 0.0);
+
+    // Bloom preview writes non-empty glow for bright pixels.
+    ge::Framebuffer src(64, 48), glow(64, 48);
+    src.clear(0xFF101010u);
+    for (int y = 18; y < 28; ++y)
+        for (int x = 26; x < 38; ++x) src.set_pixel(x, y, 0xFFFFFFFFu);
+    ge::PostProcess pp;
+    pp.extract_bloom_preview(src, glow);
+    bool has_glow = false;
+    for (std::uint32_t px : glow.pixels())
+        if ((px & 0xFFFFFFu) != 0u) { has_glow = true; break; }
+    CHECK(has_glow);
+}
+
+TEST(tactical_scanner_expands_reveals_and_expires) {
+    ge::TacticalScanner scanner;
+    CHECK(!scanner.active());
+    scanner.trigger({2.5, 2.5});
+    CHECK(scanner.active());
+    scanner.step(0.2);  // radius = 3.0 cells
+    CHECK(scanner.radius() > 2.5 && scanner.radius() < 3.5);
+    CHECK(scanner.reveals({4.0, 2.5}));
+    CHECK(!scanner.reveals({10.0, 2.5}));
+    CHECK(scanner.ring_intensity({5.5, 2.5}) > 0.5);
+    CHECK_NEAR(scanner.ring_intensity({15.0, 2.5}), 0.0, 1e-12);
+    for (int i = 0; i < 40; ++i) scanner.step(0.05);
+    CHECK(!scanner.active());
+}
+
+TEST(sprite_renderer_draws_floor_reflections_deterministically) {
+    const ge::SpriteImage img{8, 8, std::vector<std::uint32_t>(64, 0xFF40D0FFu)};
+    ge::Sprite s;
+    s.position = {4.5, 3.5};
+    s.size = 1.0;
+    s.color = 0xFF40D0FFu;
+    s.image = &img;
+    const std::vector<double> depth(96, 10.0);
+    const ge::Camera cam = ge::Camera::from_angle({2.5, 3.5}, 0.0, 66.0);
+
+    ge::Framebuffer plain(96, 64), refl(96, 64);
+    plain.clear(0xFF101018u);
+    refl.clear(0xFF101018u);
+    ge::SpriteScratch scratch;
+    ge::draw_sprites(cam, depth, {&s, 1}, plain, scratch, {false, 0});
+    ge::draw_sprites(cam, depth, {&s, 1}, refl, scratch, {true, 140});
+    CHECK(plain.checksum() != refl.checksum());
+    CHECK(refl.pixel(48, 55) != plain.pixel(48, 55));
 }

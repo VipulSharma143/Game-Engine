@@ -1,0 +1,8 @@
+add_executable(sorted_studio main.cpp)
+set_target_properties(sorted_studio PROPERTIES OUTPUT_NAME sorted-studio)
+target_link_libraries(sorted_studio PRIVATE ge_engine)
+ge_enable_warnings(sorted_studio)
+ge_enable_sanitizers(sorted_studio)
+if(GE_BUILD_TESTS)
+  add_test(NAME studio_smoke COMMAND sorted_studio --benchmark-presets --frames 5 --width 160 --height 100)
+endif()

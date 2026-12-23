@@ -19,6 +19,10 @@ struct HudData {
     bool reloading = false;
     double reload_fraction = 0.0;  // 0..1 while reloading
     double weapon_flash = 0.0;     // 0..1, recoil and muzzle flash
+    double weapon_recoil = 0.0;
+    double weapon_slide = 0.0;
+    double weapon_spin = 0.0;
+    double walk_bob = 0.0;
     double hit_marker = 0.0;       // 0..1, > 0 shows a red hit marker
     int score = 0;
     int health = 100;
@@ -44,14 +48,22 @@ struct HudData {
     double frame_ms = 0.0;
     std::size_t entities = 0;
     const char* backend = "";
+    const char* quality_name = "HIGH";
+    bool reflections_on = true;
+    bool bloom_on = false;
+    bool scan_active = false;
+    int menu_row = 0;
+    bool menu_controls = false;
 };
 
 void draw_weapon_view(ge::Framebuffer& fb, double flash, bool reloading, int weapon = 0);
+void draw_animated_weapon_view(ge::Framebuffer& fb, const HudData& hud);
 void draw_hud(ge::Framebuffer& fb, const HudData& hud);
 
 // Full-screen overlays: they darken the scene behind them.
 void draw_menu_screen(ge::Framebuffer& fb, const HudData& hud);
 void draw_pause_screen(ge::Framebuffer& fb);
+void draw_pause_screen(ge::Framebuffer& fb, const HudData& hud);
 void draw_intermission_screen(ge::Framebuffer& fb, const HudData& hud);
 void draw_victory_screen(ge::Framebuffer& fb, const HudData& hud);
 void draw_gameover_screen(ge::Framebuffer& fb, const HudData& hud);

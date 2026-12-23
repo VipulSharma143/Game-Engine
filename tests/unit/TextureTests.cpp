@@ -5,6 +5,7 @@
 #include "TestFramework.hpp"
 #include "engine/optimized/OptimizedRoutines.hpp"
 #include "engine/renderer/Camera.hpp"
+#include "engine/renderer/Quality.hpp"
 #include "engine/renderer/Raycaster.hpp"
 #include "engine/renderer/Renderer.hpp"
 #include "engine/renderer/Texture.hpp"
@@ -149,6 +150,35 @@ TEST(textured_render_is_pixel_identical_for_every_fog_kernel) {
             sum = sum * 1099511628211ull + fb.checksum();
         }
         sums.push_back(sum);
+    }
+    ge::opt::set_fog_kernel(saved);
+    CHECK(!sums.empty());
+    for (std::uint64_t s : sums) CHECK_EQ(s, sums.front());
+}
+
+TEST(textures_expose_bump_normals_and_ultra_pipeline_matches_across_kernels) {
+    const ge::TextureSet tex = ge::TextureSet::make_procedural("lab");
+    const ge::TextureSet foundry = ge::TextureSet::make_procedural("foundry");
+    bool has_nonzero_bump = false;
+    for (int y = 0; y < ge::Texture::kSize; ++y)
+        for (int x = 0; x < ge::Texture::kSize; ++x)
+            if (tex.wall(1).bump_at(x, y) != 0) has_nonzero_bump = true;
+    CHECK(has_nonzero_bump);
+    CHECK(tex.floor_reflectivity() > 0);
+    CHECK((foundry.horizon_color() >> 24) == 0xFFu);
+
+    const ge::GridMap room = room8();
+    const ge::opt::FogKernel saved = ge::opt::active_fog_kernel();
+    const ge::RenderSettings ultra = ge::quality_preset_settings(ge::QualityPreset::Ultra);
+    std::vector<std::uint64_t> sums;
+    for (ge::opt::FogKernel k : {ge::opt::FogKernel::Scalar, ge::opt::FogKernel::Sse2, ge::opt::FogKernel::Avx2}) {
+        if (!ge::opt::set_fog_kernel(k)) continue;
+        ge::Framebuffer fb(97, 65);
+        ge::Renderer r;
+        r.set_textures(&tex);
+        r.set_settings(ultra);
+        r.render(room, ge::Camera::from_angle({2.3, 3.7}, 0.5, 66.0), fb);
+        sums.push_back(fb.checksum());
     }
     ge::opt::set_fog_kernel(saved);
     CHECK(!sums.empty());

@@ -61,9 +61,10 @@ std::optional<Level> parse_level(std::span<const std::string_view> rows, std::st
                 level.spawn = {static_cast<double>(x) + 0.5, static_cast<double>(y) + 0.5};
             } else if (c == 'T') {
                 level.target_spawns.push_back({static_cast<double>(x) + 0.5, static_cast<double>(y) + 0.5});
-            } else if (c == 'E' || c == 'G' || c == 'B' || c == 'F' || c == 'Z') {
+            } else if (c == 'E' || c == 'G' || c == 'B' || c == 'F' || c == 'Z' || c == 'M') {
                 const EnemyKind kind = c == 'E' ? EnemyKind::Grunt : c == 'G' ? EnemyKind::Gunner
-                                        : c == 'B' ? EnemyKind::Brute : c == 'F' ? EnemyKind::Skitter : EnemyKind::Boss;
+                                        : c == 'B' ? EnemyKind::Brute : c == 'F' ? EnemyKind::Skitter
+                                        : c == 'Z' ? EnemyKind::Boss : EnemyKind::Commando;
                 level.enemy_spawns.push_back({{static_cast<double>(x) + 0.5, static_cast<double>(y) + 0.5}, kind});
             } else if (c == 'H' || c == 'A' || c == 'K' || c == 'S' || c == 'C' || c == 'R' || c == 'U' || c == 'Q') {
                 const PickupKind kind = c == 'H' ? PickupKind::Health : c == 'A' ? PickupKind::Ammo : c == 'K' ? PickupKind::Key

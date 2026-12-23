@@ -33,7 +33,7 @@ Every row under `map:` must have equal width (`3x3` to `128x128`), and the outer
 | `=` | Secret sliding push-wall (`18`) — opens with `E` |
 | `P` | Player start (exactly one per level) |
 | `T` | Preferred target spawn |
-| `E` / `G` / `B` / `F` / `Z` | Grunt / Gunner / Brute / Skitter / Overlord Boss |
+| `E` / `G` / `B` / `F` / `M` / `Z` | Grunt / Gunner / Brute / Skitter / Commando / Overlord Boss |
 | `H` / `A` / `K` | Health (+25) / Ammo / Key |
 | `S` / `C` / `R` | Shotgun / Chaingun / Rocket Launcher |
 | `U` / `Q` | Armor (+50) / Overcharge (12s 2x damage) |
